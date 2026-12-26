@@ -1,0 +1,4 @@
+descargas/
+web/datos/
+*.html
+!web/index.html

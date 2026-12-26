@@ -1,0 +1,40 @@
+// Recorrido completo por la app con datos ficticios. Uso: node pruebas/app.mjs archivo.html [carpeta-capturas]
+import { createRequire } from 'node:module'; import assert from 'node:assert/strict'; import path from 'node:path';
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
+const cap = process.argv[3], nav = await chromium.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox'] });
+const p = await (await nav.newContext({ viewport: { width: 1200, height: 850 }, acceptDownloads: true })).newPage(); const errores = []; p.setDefaultTimeout(5000);
+p.on('pageerror', (e) => errores.push(e.message)); await p.route(/scryfall/, (r) => r.abort());
+const h = (x) => p.evaluate((x) => { location.hash = x; }, x).then(() => p.waitForTimeout(150)), tot = () => p.textContent('#tot');
+const eq = (a, b) => assert.equal(a.replace(/\s/g, ' '), b);
+await p.goto('file://' + path.resolve(process.argv[2])); await p.waitForSelector('#tot'); eq(await tot(), '0,00 €');
+// catálogo: nombre español, una por carta, digital oculta
+await h('catalogo'); assert.match(await p.textContent('#cuenta'), /^31 cartas/);
+await p.fill('#q', 'relampago'); await p.waitForTimeout(400); assert.equal(await p.locator('#res .c').count(), 1);
+await p.click('#res .c'); assert.equal(await p.locator('#otras .c').count(), 3); await p.click('#otras .c:has-text("Edición aaa")');
+// 3 iguales se suman; la firmada va aparte
+const add = async (o) => { for (const [k, v] of Object.entries(o)) typeof v === 'boolean' ? await p.check(`#fa [name=${k}]`) : /^(k|fin|est)$/.test(k) ? await p.selectOption(`#fa [name=${k}]`, v) : await p.fill(`#fa [name=${k}]`, v); await p.click('#fa button.p'); await p.waitForTimeout(150); };
+await add({ n: '2' }); await add({}); await add({ firma: true, firmante: 'Artista Uno', manual: '20' }); await add({ fin: '1', k: { label: 'Español' } });
+await p.click('[data-a=cerrar]'); await h('coleccion'); assert.equal(await p.locator('#res .c').count(), 3); eq(await tot(), '28,50 €');
+if (cap) await p.screenshot({ path: cap + '/coleccion.png' });
+// separar una copia de las tres
+await p.click('#res .c:has-text("×3")'); await p.click('[data-a=separar]'); await p.check('#fe [name=alter]'); await p.click('#fe button.p'); await p.waitForTimeout(150);
+assert.equal(await p.locator('#res .c').count(), 4); eq(await tot(), '28,50 €');
+await p.selectOption('#fuente', 'cardkingdom'); await p.waitForTimeout(150); eq(await tot(), '32,47 US$'); // 3×3,49 + 20€×1,1 ; foil sin precio
+await p.selectOption('#fuente', 'cardmarket');
+// álbumes
+await h('albumes'); await p.selectOption('#fal select', 'aaa'); await p.click('#fal button'); await p.waitForTimeout(200); assert.match(await p.textContent('.nota'), /1 de 30/); assert.equal(await p.locator('.pag .c').count(), 9);
+await p.click('[data-pag="1"]'); assert.match(await p.textContent('#res'), /Hoja 2 de 4/); if (cap) await p.screenshot({ path: cap + '/album.png' });
+await h('albumes'); await p.fill('#fal input', 'Favoritas'); await p.click('#fal button'); await p.waitForTimeout(150);
+await h('catalogo'); await p.click('#res .c'); await p.selectOption('#adest', { label: 'Álbum: Favoritas' }); await p.click('[data-a=a-destino]'); await p.waitForTimeout(150); await p.click('[data-a=cerrar]');
+// mazos
+await h('mazos'); await p.fill('#fma input', 'Rojo'); await p.selectOption('#fma select', 'vintage'); await p.click('#fma button'); await p.waitForTimeout(150);
+await p.click('[data-a=pegar]'); await p.fill('#fl textarea', 'Deck\n4 Rayo de Prueba (AAA) 1\n2 Cara\n1 No Existe\nSideboard\n1 Reversible'); await p.click('#fl button'); await p.waitForTimeout(200);
+assert.match(await p.textContent('#ficha'), /No Existe/); await p.click('[data-a=cerrar]'); const m = await p.textContent('#vista'); assert.match(m, /6 \+ 1/); assert.match(m, /máximo de 1/); if (cap) await p.screenshot({ path: cap + '/mazo.png' });
+// fuera de catálogo, persistencia y copia de seguridad
+await h('coleccion'); await p.click('[data-a=manual]'); await p.fill('#fm [name=nombre]', '<b>Rara</b>'); await p.fill('#fm [name=manual]', '5'); await p.click('#fm button.p'); await p.waitForTimeout(200); eq(await tot(), '33,50 €');
+await p.reload(); await p.waitForSelector('#tot'); eq(await tot(), '33,50 €'); await h('ajustes'); const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-a=exportar]')]); const f = await dl.path();
+const q = await (await nav.newContext({ viewport: { width: 390, height: 844 } })).newPage(); q.on('pageerror', (e) => errores.push(e.message)); await q.route(/scryfall/, (r) => r.abort());
+await q.goto('file://' + path.resolve(process.argv[2]) + '#ajustes'); await q.waitForSelector('#arch', { state: 'attached' }); await q.setInputFiles('#arch', f); await q.waitForTimeout(500); await q.click('a[href="#coleccion"]'); await q.waitForSelector('#tot'); eq(await q.textContent('#tot'), '33,50 €');
+for (const r of ['coleccion', 'catalogo', 'albumes', 'mazos', 'ajustes']) { await q.evaluate((r) => { location.hash = r; }, r); await q.waitForTimeout(150); assert.equal(await q.evaluate(() => document.documentElement.scrollWidth), 390, r); if (cap) await q.screenshot({ path: `${cap}/movil-${r}.png` }); }
+await q.evaluate(() => { location.hash = 'catalogo'; }); await q.waitForTimeout(200); await q.click('#res .c'); await q.waitForTimeout(200); if (cap) await q.screenshot({ path: cap + '/movil-ficha.png' });
+assert.deepEqual(errores, []); console.log('Todo correcto'); await nav.close();

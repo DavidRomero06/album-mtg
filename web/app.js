@@ -1,0 +1,373 @@
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+const IDIOMA = { en: 'Inglés', es: 'Español', fr: 'Francés', de: 'Alemán', it: 'Italiano', pt: 'Portugués', ja: 'Japonés', ko: 'Coreano', ru: 'Ruso', zhs: 'Chino simplificado', zht: 'Chino tradicional', he: 'Hebreo', la: 'Latín', grc: 'Griego antiguo', ar: 'Árabe', sa: 'Sánscrito', ph: 'Pirexiano', qya: 'Quenya', tlh: 'Klingon', dw: 'Enano' };
+const RAREZA = { c: 'Común', u: 'Infrecuente', r: 'Rara', m: 'Mítica', s: 'Especial', b: 'Bonus' };
+const ACABADO = ['Normal', 'Foil', 'Foil grabado'];
+const ESTADO = { M: 'Mint', NM: 'Near Mint', EX: 'Excellent', GD: 'Good', LP: 'Light Played', PL: 'Played', PO: 'Poor' };
+const FORMATO = { standard: 'Estándar', pioneer: 'Pioneer', modern: 'Modern', legacy: 'Legacy', vintage: 'Vintage', commander: 'Commander', pauper: 'Pauper', brawl: 'Brawl', historic: 'Historic', premodern: 'Premodern', oldschool: 'Old School', timeless: 'Timeless' };
+const ETIQ = { fullart: 'Arte completo', textless: 'Sin texto', oversized: 'Gigante', variation: 'Variación', oldframe: 'Marco antiguo', border_borderless: 'Sin borde', border_white: 'Borde blanco', border_silver: 'Borde plateado', border_gold: 'Borde dorado', border_yellow: 'Borde amarillo', showcase: 'Showcase', extendedart: 'Arte extendido', etched: 'Marco grabado', inverted: 'Marco invertido', prerelease: 'Presentación', promopack: 'Promo pack', datestamped: 'Fecha estampada', stamped: 'Estampada', serialized: 'Numerada', surgefoil: 'Surge foil', galaxyfoil: 'Galaxy foil', textured: 'Foil texturizado', ripplefoil: 'Ripple foil', halofoil: 'Halo foil', confettifoil: 'Confetti foil', oilslick: 'Oil slick', gilded: 'Dorada en relieve', neonink: 'Tinta neón', buyabox: 'Buy-a-Box', judgegift: 'Regalo de juez', boosterfun: 'Booster Fun', fnm: 'FNM', signed: 'Firma impresa' };
+const etq = (t) => ETIQ[t] || (t.startsWith('luces_') ? 'Luces ' + t.slice(6) : t.replace(/_/g, ' '));
+
+/* ---------- Datos guardados en este dispositivo ---------- */
+const bd = new Promise((ok, mal) => { const r = indexedDB.open('album-mtg', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+const leer = async (k) => { const b = await bd; return new Promise((ok, mal) => { const r = b.transaction('d').objectStore('d').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); }); };
+const escribir = async (k, v) => { const b = await bd; return new Promise((ok, mal) => { const t = b.transaction('d', 'readwrite'); t.objectStore('d').put(v, k); t.oncomplete = ok; t.onerror = t.onabort = () => mal(t.error); }); };
+let col = [], albumes = [], mazos = [], aj = { fuente: 'cardmarket', cambio: 1.1 }, vivos = {};
+const guardar = (...ks) => Promise.all(ks.map((k) => escribir(k, { col, albumes, mazos, aj, vivos }[k]))).catch((e) => avisar('No se ha podido guardar: ' + e.message));
+
+/* ---------- Catálogo ---------- */
+let K, PR, IDS, DV, nCartas, impDe, busq, porIdCache = new Map();
+async function archivo(n) {
+  const el = $(`script[data-archivo="${n}"]`);
+  let s;
+  if (el) { const b = atob(el.textContent), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); el.remove(); s = new Blob([u]).stream(); }
+  else { const r = await fetch('datos/' + n); if (!r.ok) throw new Error('No se encuentra ' + n); s = r.body; }
+  return new Response(s.pipeThrough(new DecompressionStream('gzip')));
+}
+async function cargar() {
+  const [a, b, c] = await Promise.all(['catalogo.json.gz', 'precios.json.gz', 'ids.bin.gz'].map(archivo));
+  K = await a.json(); PR = await b.json(); IDS = new Uint8Array(await c.arrayBuffer()); DV = new DataView(IDS.buffer);
+  K.nP = K.P.c.length; K.P.o.push(K.objetos);
+  K.setDe = new Map(K.sets.map((s, i) => [s.c, i]));
+  impDe = K.cartas.map(() => []); K.P.c.forEach((x, i) => impDe[x].push(i));
+}
+const hex = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+function idDe(k) { let s = ''; for (let i = 0; i < 16; i++) { s += hex[IDS[k * 16 + i]]; if (i === 3 || i === 5 || i === 7 || i === 9) s += '-'; } return s; }
+function resolver(ids) { // ids de Scryfall -> posición; una sola pasada
+  const f = new Map(); for (const id of ids) if (!porIdCache.has(id)) { const h = parseInt(id.slice(0, 8), 16); f.has(h) ? f.get(h).push(id) : f.set(h, [id]); }
+  if (f.size) for (let k = 0; k < K.objetos; k++) { const c = f.get(DV.getUint32(k * 16)); if (c) { const id = idDe(k); if (c.includes(id)) porIdCache.set(id, k); } }
+}
+const kDe = (id) => { if (!porIdCache.has(id)) resolver([id]); return porIdCache.get(id); };
+function impDeK(k) { let a = 0, b = K.nP - 1; const o = K.P.o; while (a < b) { const m = (a + b + 1) >> 1; o[m] <= k ? (a = m) : (b = m - 1); } return a; }
+const P = (i) => { const c = K.cartas[K.P.c[i]], s = K.sets[K.P.s[i]]; return { i, c, s, nombre: c[0], num: K.P.n[i], rar: K.P.r[i], artista: K.artistas[K.P.a[i]], etiq: K.etiq[K.P.t[i]], fecha: K.fechas[K.P.d[i]], digital: K.P.g[i] === '1' }; };
+const ks = (i) => { const r = []; for (let k = K.P.o[i]; k < K.P.o[i + 1]; k++) r.push(k); return r; };
+const idioma = (k) => K.idiomas[K.L.l[k]];
+const nomIdioma = (k) => IDIOMA[idioma(k)] || idioma(k);
+const impreso = (k) => K.nombres[K.L.n[k]];
+const mascara = (k) => +K.L.f[k];
+const acabados = (k) => [0, 1, 2].filter((j) => mascara(k) & (1 << j));
+function url(k, cara = 'front', t = 'normal') { if (K.L.i[k] === '0') k = K.P.o[impDeK(k)]; if (K.L.i[k] === '0') return ''; const id = idDe(k); return `https://cards.scryfall.io/${t}/${cara}/${id[0]}/${id[1]}/${id}.jpg`; }
+const foto = (k, t) => { const u = url(k, 'front', t), n = P(impDeK(k)).nombre; return `<i${u ? '' : ' style="display:grid"'}>${esc(n)}</i>` + (u ? `<img loading="lazy" src="${u}" alt="${esc(n)}" style="position:relative">` : ''); };
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') { const i = e.target.previousElementSibling; if (i) i.style.display = 'grid'; e.target.remove(); } }, true);
+
+/* ---------- Precios ---------- */
+const fuente = () => PR.fuentes.find((f) => f.c === aj.fuente) || PR.fuentes[0];
+const dinero = (c, m = fuente().m) => (c ? (c / 100).toLocaleString('es-ES', { style: 'currency', currency: m }) : '—');
+const precioDe = (i, j, f = fuente().c) => {
+  const v = vivos[idDe(K.P.o[i])];
+  if (v?.[f] && v.t > PR.creado && v[f][j]) return v[f][j];
+  return PR.p[f]?.[j]?.[i] || 0;
+};
+const minimo = (i) => { for (const j of [0, 1, 2]) { const v = precioDe(i, j); if (v) return v; } return 0; };
+function valor(e) { // céntimos en la moneda de la fuente elegida, por unidad
+  if (e.manual) { const m = fuente().m; return Math.round(e.manual * (e.moneda === m ? 1 : m === 'USD' ? aj.cambio : 1 / aj.cambio)); }
+  return e.i === undefined ? 0 : precioDe(e.i, e.fin);
+}
+function enlazar() { // une cada copia con el catálogo; si el id cambió, la busca por edición, número e idioma
+  resolver(col.filter((e) => e.id).map((e) => e.id));
+  for (const e of col) {
+    if (!e.id) continue;
+    let k = porIdCache.get(e.id);
+    if (k === undefined) { const s = K.setDe.get(e.set); for (let i = 0; i < K.nP && k === undefined; i++) if (K.P.s[i] === s && K.P.n[i] === e.num) k = ks(i).find((x) => idioma(x) === e.idi) ?? K.P.o[i]; if (k !== undefined) e.id = idDe(k); }
+    e.k = k; e.i = k === undefined ? undefined : impDeK(k);
+  }
+  contar();
+}
+let tengoI = new Map(), tengoC = new Map();
+function contar() { tengoI = new Map(); tengoC = new Map(); for (const e of col) if (e.i !== undefined) { tengoI.set(e.i, (tengoI.get(e.i) || 0) + e.n); const c = K.P.c[e.i]; tengoC.set(c, (tengoC.get(c) || 0) + e.n); } }
+const limpio = () => col.map(({ k, i, ...e }) => e);
+const guardarCol = () => { contar(); return escribir('col', limpio()).catch((e) => avisar('No se ha podido guardar: ' + e.message)); };
+
+/* ---------- Búsqueda ---------- */
+function prepararBusqueda() { if (busq) return; const t = K.cartas.map((c) => new Set([norm(c[0])])); for (let i = 0; i < K.nP; i++) for (let k = K.P.o[i]; k < K.P.o[i + 1]; k++) if (K.L.n[k]) t[K.P.c[i]].add(K.L.n[k]); const nn = K.nombres.map(norm); busq = t.map((s) => [...s].map((x) => (typeof x === 'number' ? nn[x] : x)).join('\n')); }
+const vacioF = () => ({ q: '', set: '', idi: '', fin: '', rar: '', col: '', tipo: '', etq: '', art: '', dig: '', tengo: '', todas: '' });
+function buscar(f) {
+  prepararBusqueda();
+  const q = norm(f.q.trim()), pal = q.split(/\s+/).filter(Boolean), art = norm(f.art || ''), tipo = f.tipo.toLowerCase();
+  const okC = K.cartas.map((c, i) => pal.every((p) => busq[i].includes(p)) && (!tipo || c[1].toLowerCase().includes(tipo)) && (!f.col || (f.col === 'X' ? !c[2] : f.col === 'M' ? c[2].length > 1 : c[2] === f.col)));
+  const okE = f.etq ? K.etiq.map((e) => e.split(' ').includes(f.etq)) : null, okA = art ? K.artistas.map((a) => norm(a).includes(art)) : null;
+  const s = f.set ? K.setDe.get(f.set) : -1, li = f.idi ? K.idiomas.indexOf(f.idi) : -1, r = [];
+  for (let i = 0; i < K.nP; i++) {
+    if (!okC[K.P.c[i]] || (s >= 0 && K.P.s[i] !== s) || (f.rar && K.P.r[i] !== f.rar) || (okE && !okE[K.P.t[i]]) || (okA && !okA[K.P.a[i]]) || (!f.dig && K.P.g[i] === '1')) continue;
+    if (f.tengo && (f.tengo === 'si') !== tengoI.has(i)) continue;
+    let k = K.P.o[i];
+    if (li >= 0 || f.fin !== '') { k = ks(i).find((x) => (li < 0 || K.L.l[x] === li) && (f.fin === '' || mascara(x) & (1 << f.fin))); if (k === undefined) continue; }
+    r.push(k);
+  }
+  if (q && !f.todas) { // primero las coincidencias exactas
+    const ex = (k) => { const n = busq[K.P.c[impDeK(k)]].split('\n'); return n.includes(q) ? 0 : n.some((x) => x.startsWith(q)) ? 1 : 2; };
+    r.sort((a, b) => ex(a) - ex(b));
+  }
+  if (f.todas || f.set) return r;
+  const v = new Set(); return r.filter((k) => { const c = K.P.c[impDeK(k)]; return v.has(c) ? false : v.add(c); });
+}
+
+/* ---------- Piezas de pantalla ---------- */
+const elAviso = $('#aviso'); let tAviso; function avisar(t) { const a = elAviso; (($('#ficha').open ? $('#ficha') : document.body)).append(a); a.textContent = t; a.classList.add('on'); clearTimeout(tAviso); tAviso = setTimeout(() => a.classList.remove('on'), 3200); }
+const ops = (o, v, p) => (p !== undefined ? `<option value="">${p}</option>` : '') + o.map(([a, b]) => `<option value="${esc(a)}"${String(a) === String(v) ? ' selected' : ''}>${esc(b)}</option>`).join('');
+const opSets = (v, p) => ops(K.sets.map((s) => [s.c, `${s.n} (${s.c.toUpperCase()}${s.d ? ', ' + s.d.slice(0, 4) : ''})`]), v, p);
+function celda(k, { x = 0, falta = false, sub, precio, clave = '' } = {}) {
+  const p = P(impDeK(k));
+  return `<button class="c${falta ? ' falta' : ''}" data-ver="${k}" ${clave}><span class="im">${foto(k)}${x ? `<span class="x">${x}</span>` : ''}</span><span class="t">${esc(impreso(k) || p.nombre)}</span><span class="s">${sub ?? `${esc(p.s.c.toUpperCase())} ${esc(p.num)}`}</span><span class="e">${precio ?? dinero(minimo(p.i))}</span></button>`;
+}
+let obs; function porTandas(cont, lista, pinta, n = 60) {
+  obs?.disconnect(); cont.innerHTML = ''; let a = 0; const fin = document.createElement('div'); fin.style.height = '1px'; cont.after(fin);
+  const mas = () => { cont.insertAdjacentHTML('beforeend', lista.slice(a, a + n).map(pinta).join('')); a += n; if (a >= lista.length) obs.disconnect(); };
+  obs = new IntersectionObserver((e) => e[0].isIntersecting && mas(), { rootMargin: '900px' }); mas(); if (a < lista.length) obs.observe(fin);
+}
+const extras = (e) => [ACABADO[e.fin], e.idi && e.idi !== 'en' ? IDIOMA[e.idi] || e.idi : '', e.est, e.firma ? 'Firmada' + (e.firmante ? ` por ${e.firmante}` : '') : '', e.alter ? 'Alterada' : '', e.error ? 'Error: ' + e.error : '', e.prueba ? 'Prueba de artista' : '', e.serie ? 'Nº ' + e.serie : '', e.grad].filter(Boolean).join(' · ');
+const nombreE = (e) => (e.k !== undefined ? impreso(e.k) || P(e.i).nombre : e.nombre);
+
+/* ---------- Colección ---------- */
+let fc = { q: '', set: '', fin: '', esp: '', ord: 'valor', modo: 'rej' };
+function filtrarCol() {
+  const q = norm(fc.q); const l = col.filter((e) => (!q || norm(`${e.nombre} ${nombreE(e)} ${e.notas || ''}`).includes(q)) && (!fc.set || e.set === fc.set) && (fc.fin === '' || e.fin === +fc.fin) && (!fc.esp || (fc.esp === 'sin' ? !valor(e) : fc.esp === 'error' ? e.error : e[fc.esp])));
+  const o = { valor: (a, b) => valor(b) - valor(a), nombre: (a, b) => nombreE(a).localeCompare(nombreE(b)), nuevo: (a, b) => (b.t || 0) - (a.t || 0), set: (a, b) => (a.i ?? 1e9) - (b.i ?? 1e9) }[fc.ord];
+  return l.sort(o);
+}
+function vColeccion() {
+  const f = fuente(); let tot = 0, n = 0, sin = 0; for (const e of col) { const v = valor(e); tot += v * e.n; n += e.n; if (!v) sin += e.n; }
+  const usados = [...new Set(col.map((e) => e.set).filter(Boolean))];
+  $('#vista').innerHTML = `<div class="total"><div><span>Valor de tu colección en ${esc(f.n)}</span><b id="tot">${dinero(tot) === '—' ? dinero(0.0001) : dinero(tot)}</b></div><div class="m"><b>${n.toLocaleString('es-ES')}</b><span>cartas</span></div><div class="m"><b>${tengoI.size.toLocaleString('es-ES')}</b><span>impresiones distintas</span></div>${sin ? `<div class="m"><b>${sin}</b><span>sin precio en esta página</span></div>` : ''}</div>
+  <p class="nota">${notaPrecios()}</p>
+  <div class="filtros"><input type="search" id="cq" placeholder="Buscar en tu colección" value="${esc(fc.q)}"><select id="cset" aria-label="Edición">${ops(K.sets.filter((s) => usados.includes(s.c)).map((s) => [s.c, s.n]), fc.set, 'Todas las ediciones')}</select><select id="cfin" aria-label="Acabado">${ops(ACABADO.map((a, i) => [i, a]), fc.fin, 'Todos los acabados')}</select><select id="cesp" aria-label="Especiales">${ops([['firma', 'Firmadas'], ['alter', 'Alteradas'], ['error', 'Con error de imprenta'], ['prueba', 'Pruebas de artista'], ['grad', 'Gradeadas'], ['sin', 'Sin precio']], fc.esp, 'Todas las copias')}</select><select id="cord" aria-label="Orden">${ops([['valor', 'Más caras primero'], ['nombre', 'Por nombre'], ['set', 'Por edición'], ['nuevo', 'Últimas añadidas']], fc.ord)}</select><select id="cmodo" aria-label="Vista">${ops([['rej', 'Imágenes'], ['tab', 'Lista']], fc.modo)}</select><button data-a="refrescar">Actualizar precios</button><button data-a="manual">Carta fuera de catálogo</button></div><div id="res"></div>`;
+  pintarCol();
+}
+const notaPrecios = () => `Precios del ${new Date(PR.creado).toLocaleDateString('es-ES')}. Son precios de referencia por impresión y acabado: no tienen en cuenta el estado, el idioma ni la firma. En una copia especial puedes poner tu propio precio.`;
+function pintarCol() {
+  const l = filtrarCol(), r = $('#res');
+  if (!col.length) { r.innerHTML = '<div class="vacio"><p>Todavía no has añadido ninguna carta.</p><button class="p" data-ir="catalogo">Buscar cartas en el catálogo</button></div>'; return; }
+  if (!l.length) { r.innerHTML = '<p class="vacio">Ninguna copia cumple esos filtros.</p>'; return; }
+  const sub = (e) => `${esc((e.set || 'propia').toUpperCase())} ${esc(e.num || '')} · ${esc(extras(e))}`;
+  if (fc.modo === 'tab') {
+    r.innerHTML = `<div class="scroll"><table><thead><tr><th>Carta</th><th class="oc">Copia</th><th class="n">Uds.</th><th class="n">Precio</th><th class="n">Total</th></tr></thead><tbody></tbody></table></div>`;
+    porTandas($('tbody', r), l, (e) => `<tr><td><button class="lk" data-editar="${e.u}">${esc(nombreE(e))}</button></td><td class="oc">${sub(e)}</td><td class="n">${e.n}</td><td class="n">${dinero(valor(e))}</td><td class="n">${dinero(valor(e) * e.n)}</td></tr>`, 150);
+  } else {
+    r.innerHTML = '<div class="rej"></div>';
+    porTandas($('.rej', r), l, (e) => e.k !== undefined ? celda(e.k, { x: e.n > 1 ? '×' + e.n : 0, sub: sub(e), precio: dinero(valor(e)) + (e.manual ? ' (tuyo)' : '') }).replace(/data-ver="\d+"/, `data-editar="${e.u}"`)
+      : `<button class="c" data-editar="${e.u}"><span class="im"><i>${esc(e.nombre)}</i>${e.foto ? `<img src="${esc(e.foto)}" alt="" style="position:relative">` : ''}${e.n > 1 ? `<span class="x">×${e.n}</span>` : ''}</span><span class="t">${esc(e.nombre)}</span><span class="s">${sub(e)}</span><span class="e">${dinero(valor(e))}</span></button>`);
+  }
+}
+async function refrescar(b) {
+  const ids = [...new Set(col.filter((e) => e.i !== undefined).map((e) => idDe(K.P.o[e.i])))]; if (!ids.length) return avisar('Añade alguna carta primero.');
+  b.disabled = true; const c = (v) => (v ? Math.round(v * 100) : 0);
+  try {
+    for (let a = 0; a < ids.length; a += 75) {
+      b.textContent = `Actualizando ${Math.min(a + 75, ids.length)} de ${ids.length}`;
+      const r = await fetch('https://api.scryfall.com/cards/collection', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identifiers: ids.slice(a, a + 75).map((id) => ({ id })) }) });
+      if (!r.ok) throw new Error('Scryfall respondió ' + r.status);
+      for (const x of (await r.json()).data) vivos[x.id] = { t: new Date().toISOString(), cardmarket: [c(x.prices.eur), c(x.prices.eur_foil), c(x.prices.eur_etched)], tcgplayer: [c(x.prices.usd), c(x.prices.usd_foil), c(x.prices.usd_etched)] };
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    await guardar('vivos'); avisar('Precios de Cardmarket y TCGplayer actualizados.');
+  } catch (e) { avisar('No se han podido actualizar: ' + e.message); }
+  if (ruta()[0] === 'coleccion') vColeccion();
+}
+
+/* ---------- Catálogo ---------- */
+let ff = vacioF(), destino = null; // destino: mazo o álbum al que se está añadiendo
+const TIPOS = [['creature', 'Criatura'], ['instant', 'Instantáneo'], ['sorcery', 'Conjuro'], ['artifact', 'Artefacto'], ['enchantment', 'Encantamiento'], ['planeswalker', 'Planeswalker'], ['land', 'Tierra'], ['battle', 'Batalla'], ['token', 'Ficha'], ['card', 'Otras (arte, etc.)']];
+function vCatalogo() {
+  const te = new Map(); K.etiq.forEach((e) => e.split(' ').forEach((t) => t && !t.startsWith('luces_') && te.set(t, etq(t))));
+  const f = ff;
+  $('#vista').innerHTML = `<h1>Catálogo</h1><p class="nota">${K.nP.toLocaleString('es-ES')} impresiones distintas de ${K.cartas.length.toLocaleString('es-ES')} cartas, ${K.objetos.toLocaleString('es-ES')} contando cada idioma, en ${K.sets.length} ediciones.</p>
+  <div class="filtros" id="ff"><input type="search" id="q" data-f="q" placeholder="Nombre en cualquier idioma" value="${esc(f.q)}"><button class="mf" data-a="filtros">Filtros</button><select data-f="set" aria-label="Edición">${opSets(f.set, 'Todas las ediciones')}</select><select data-f="idi" aria-label="Idioma">${ops(K.idiomas.map((x) => [x, IDIOMA[x] || x]), f.idi, 'Cualquier idioma')}</select><select data-f="fin" aria-label="Acabado">${ops(ACABADO.map((a, i) => [i, a]), f.fin, 'Cualquier acabado')}</select><select data-f="etq" aria-label="Versión">${ops([...te].sort((a, b) => a[1].localeCompare(b[1])), f.etq, 'Cualquier versión')}</select><select data-f="rar" aria-label="Rareza">${ops(Object.entries(RAREZA), f.rar, 'Cualquier rareza')}</select><select data-f="col" aria-label="Color">${ops([['W', 'Blanco'], ['U', 'Azul'], ['B', 'Negro'], ['R', 'Rojo'], ['G', 'Verde'], ['M', 'Multicolor'], ['X', 'Incoloro']], f.col, 'Cualquier color')}</select><select data-f="tipo" aria-label="Tipo">${ops(TIPOS, f.tipo, 'Cualquier tipo')}</select><input data-f="art" placeholder="Artista" aria-label="Artista" value="${esc(f.art)}"><select data-f="tengo" aria-label="En mi colección">${ops([['si', 'Las que tengo'], ['no', 'Las que me faltan']], f.tengo, 'Las tenga o no')}</select>
+  <label class="chk"><input type="checkbox" data-f="todas"${f.todas ? ' checked' : ''}> Todas las versiones</label><label class="chk"><input type="checkbox" data-f="dig"${f.dig ? ' checked' : ''}> Incluir solo digitales</label><button data-a="limpiar">Quitar filtros</button><button data-a="album-busqueda">Guardar como álbum</button></div><p class="nota" id="cuenta"></p><div id="res"><div class="rej"></div></div>`;
+  pintarCat();
+}
+function pintarCat() {
+  const l = buscar(ff), agr = !ff.todas && !ff.set;
+  $('#cuenta').textContent = `${l.length.toLocaleString('es-ES')} ${agr ? 'cartas; abre una para ver todas sus versiones' : 'impresiones'}`;
+  porTandas($('#res .rej'), l, (k) => { const i = impDeK(k), c = K.P.c[i], n = agr ? tengoC.get(c) : tengoI.get(i), v = impDe[c].length; return celda(k, { x: n ? '×' + n : 0, sub: agr ? `${v} ${v === 1 ? 'versión' : 'versiones'}` : undefined }); });
+}
+
+/* ---------- Ficha de carta ---------- */
+const campos = (e, k) => `<div class="form"><label>Idioma<select name="k">${ops(ks(impDeK(k)).map((x) => [x, nomIdioma(x)]), k)}</select></label><label>Acabado<select name="fin">${ops(acabados(k).map((j) => [j, ACABADO[j]]), e.fin)}</select></label>${comunes(e)}</div>`;
+const comunes = (e) => `<label>Unidades<input name="n" type="number" min="1" value="${e.n || 1}"></label><label>Estado<select name="est">${ops(Object.entries(ESTADO), e.est || 'NM')}</select></label>
+<label class="chk"><input type="checkbox" name="firma"${e.firma ? ' checked' : ''}> Firmada</label><label>Firmada por<input name="firmante" value="${esc(e.firmante)}" placeholder="Artista"></label><label class="chk"><input type="checkbox" name="alter"${e.alter ? ' checked' : ''}> Alterada</label><label class="chk"><input type="checkbox" name="prueba"${e.prueba ? ' checked' : ''}> Prueba de artista</label>
+<label>Error de imprenta<input name="error" value="${esc(e.error)}" placeholder="Descentrada, sin tinta…"></label><label>Número de serie<input name="serie" value="${esc(e.serie)}" placeholder="123/500"></label><label>Gradeo<input name="grad" value="${esc(e.grad)}" placeholder="PSA 9"></label>
+<label>Tu precio por unidad<input name="manual" type="number" min="0" step="0.01" value="${e.manual ? e.manual / 100 : ''}" placeholder="Usar el de referencia"></label><label>Moneda<select name="moneda">${ops([['EUR', 'Euros'], ['USD', 'Dólares']], e.moneda || 'EUR')}</select></label><label class="ancho">Notas<input name="notas" value="${esc(e.notas)}"></label>`;
+function leerForm(f) {
+  const d = Object.fromEntries(new FormData(f)), t = (x) => (d[x] || '').trim();
+  return { n: Math.max(1, parseInt(d.n, 10) || 1), est: d.est, fin: +(d.fin || 0), firma: !!d.firma, firmante: t('firmante'), alter: !!d.alter, prueba: !!d.prueba, error: t('error'), serie: t('serie'), grad: t('grad'), manual: Math.round((parseFloat(d.manual) || 0) * 100), moneda: d.moneda, notas: t('notas') };
+}
+const refDe = (k) => { const p = P(impDeK(k)); return { id: idDe(k), k, i: p.i, set: p.s.c, num: p.num, idi: idioma(k), nombre: p.nombre }; };
+function abrir(h) { const d = $('#ficha'); d.innerHTML = `<button class="cerrar" data-a="cerrar" aria-label="Cerrar">✕</button>` + h; if (!d.open) d.showModal(); d.scrollTop = 0; }
+let kVer;
+function ficha(k) {
+  kVer = k; const i = impDeK(k), p = P(i), c = p.c, otras = impDe[K.P.c[i]], mias = col.filter((e) => e.i === i), ac = [0, 1, 2].filter((j) => ks(i).some((x) => mascara(x) & (1 << j)));
+  abrir(`<div class="dos"><div class="iz"><span class="im">${foto(k)}</span>${K.L.i[k] === '2' ? `<span class="im" style="margin-top:10px"><img src="${url(k, 'back')}" alt="Reverso"></span>` : ''}</div><div><h1>${esc(impreso(k) || p.nombre)}</h1>
+  <p>${impreso(k) ? esc(p.nombre) + '<br>' : ''}${esc(c[1])}${c[4] ? ' · ' + esc(c[4]) : ''}<br>${esc(p.s.n)} (${esc(p.s.c.toUpperCase())}) nº ${esc(p.num)} · ${RAREZA[p.rar]} · ${esc(p.fecha)}<br>Ilustración: ${esc(p.artista)}</p>
+  <div>${p.etiq.split(' ').filter(Boolean).map((t) => `<span class="tag">${esc(etq(t))}</span>`).join('')}${p.digital ? '<span class="tag">Solo digital</span>' : ''}</div>
+  <div class="scroll"><table><thead><tr><th>Página</th>${ac.map((j) => `<th class="n">${ACABADO[j]}</th>`).join('')}</tr></thead><tbody>${PR.fuentes.map((f) => `<tr${f.c === fuente().c ? ' style="font-weight:700"' : ''}><td>${esc(f.n)}</td>${ac.map((j) => `<td class="n">${dinero(precioDe(i, j, f.c), f.m)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  ${mias.length ? `<h2>Tus copias</h2>${mias.map((e) => `<div><button class="lk" data-editar="${e.u}">×${e.n} ${esc(extras(e))}</button></div>`).join('')}` : ''}
+  <h2>Añadir a tu colección</h2><form id="fa">${campos({ fin: acabados(k)[0] }, k)}<div class="acc"><button class="p">Añadir a la colección</button></div></form>
+  <div class="acc"><select id="adest" aria-label="Álbum o mazo">${ops([...albumes.filter((a) => a.tipo === 'libre').map((a) => ['a' + a.u, 'Álbum: ' + a.n]), ...mazos.flatMap((m) => [['m' + m.u, 'Mazo: ' + m.n], ['s' + m.u, `Banquillo: ${m.n}`]])], destino, 'Elige un álbum o mazo')}</select><button data-a="a-destino">Añadir</button></div></div></div>
+  <h2>${otras.length} ${otras.length === 1 ? 'versión' : 'versiones'} de esta carta</h2><div class="rej" id="otras"></div>`);
+  $('#otras').innerHTML = [...otras].sort((a, b) => (K.fechas[K.P.d[a]] < K.fechas[K.P.d[b]] ? 1 : -1)).slice(0, 80).map((x) => celda(K.P.o[x], { x: tengoI.get(x) ? '×' + tengoI.get(x) : 0, sub: `${esc(K.sets[K.P.s[x]].n)} ${esc(K.P.n[x])}` })).join('') + (otras.length > 80 ? `<button data-a="mas-otras">Ver las ${otras.length}</button>` : '');
+}
+function editar(u) {
+  const e = col.find((x) => x.u === u); if (!e) return;
+  abrir(`<div class="dos"><div class="iz"><span class="im">${e.k !== undefined ? foto(e.k) : `<i>${esc(e.nombre)}</i>${e.foto ? `<img src="${esc(e.foto)}" alt="" style="position:relative">` : ''}`}</span></div><div><h1>${esc(nombreE(e))}</h1><p>${e.k !== undefined ? `${esc(P(e.i).s.n)} nº ${esc(e.num)} <button class="lk" data-ver="${e.k}">Ver la carta y sus versiones</button>` : 'Carta fuera de catálogo'}</p><p><strong>${dinero(valor(e))}</strong> por unidad</p>
+  <form id="fe" data-u="${e.u}">${e.k !== undefined ? campos(e, e.k) : `<div class="form">${propios(e)}${comunes(e)}</div>`}<div class="acc"><button class="p">Guardar</button>${e.n > 1 ? `<button type="button" data-a="separar" data-u="${e.u}">Separar una copia</button>` : ''}<button type="button" data-a="borrar-copia" data-u="${e.u}">Quitar de la colección</button></div></form></div></div>`);
+}
+const propios = (e) => `<label class="ancho">Nombre<input name="nombre" required value="${esc(e.nombre)}"></label><label>Acabado<select name="fin">${ops(ACABADO.map((a, i) => [i, a]), e.fin || 0)}</select></label><label>Foto<input name="foto" type="file" accept="image/*"></label>`;
+const manual = () => abrir(`<h1>Carta fuera de catálogo</h1><p>Para lo que ninguna base de datos recoge: errores únicos, cartas de prueba, alteraciones, promociones sin registrar.</p><form id="fm"><div class="form">${propios({})}${comunes({})}</div><div class="acc"><button class="p">Añadir a la colección</button></div></form>`);
+async function reducir(f) { if (!f?.size) return ''; const b = await createImageBitmap(f), s = Math.min(1, 680 / b.height), c = document.createElement('canvas'); c.width = b.width * s; c.height = b.height * s; c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.82); }
+// Solo se suman cantidades entre copias corrientes e idénticas; una copia con cualquier modificación va siempre aparte.
+const especial = (e) => !!(e.firma || e.alter || e.prueba || e.error || e.serie || e.grad || e.manual || e.notas || e.aparte);
+const igual = (a, b) => !especial(a) && !especial(b) && ['id', 'fin', 'est'].every((x) => (a[x] || '') === (b[x] || ''));
+
+/* ---------- Álbumes ---------- */
+const huecos = (a) => {
+  if (a.tipo === 'libre') { resolver(a.ids); return a.ids.map((id) => kDe(id)).filter((k) => k !== undefined).map((k) => ({ k, j: null })); }
+  const l = a.tipo === 'set' ? K.P.s.flatMap((s, i) => (K.sets[s].c === a.set ? [K.P.o[i]] : [])) : buscar({ ...vacioF(), ...a.f, tengo: '' });
+  return a.acab ? l.flatMap((k) => acabados(k).map((j) => ({ k, j }))) : l.map((k) => ({ k, j: null }));
+};
+const tieneH = (h) => { const i = impDeK(h.k); return h.j === null ? tengoI.get(i) || 0 : col.reduce((n, e) => n + (e.i === i && e.fin === h.j ? e.n : 0), 0); };
+function vAlbumes(u) {
+  if (u) return vAlbum(u);
+  $('#vista').innerHTML = `<h1>Álbumes</h1><form class="filtros" id="fal"><input name="n" placeholder="Nombre del álbum" aria-label="Nombre"><select name="set" aria-label="Contenido">${opSets('', 'Álbum libre: elijo yo las cartas')}</select><button class="p">Crear álbum</button></form><p class="nota">Elige una edición para tener un hueco por cada carta, o crea uno libre. Desde el catálogo también puedes guardar cualquier búsqueda como álbum.</p><div class="lista">${albumes.map((a) => { const h = huecos(a), t = h.filter(tieneH).length; return `<a href="#albumes-${a.u}"><b>${esc(a.n)}</b><small>${t} de ${h.length} cartas</small><div class="bar"><i style="width:${h.length ? (t / h.length) * 100 : 0}%"></i></div></a>`; }).join('')}</div>${albumes.length ? '' : '<p class="vacio">Aún no tienes álbumes.</p>'}`;
+}
+let pagA = 0, modoA = 'hoja', ultA;
+function vAlbum(u) {
+  const a = albumes.find((x) => x.u === u); if (!a) return (location.hash = 'albumes'); if (ultA !== u) { ultA = u; pagA = 0; }
+  const h = huecos(a), t = h.filter(tieneH).length, np = Math.max(1, Math.ceil(h.length / 9)); pagA = Math.min(pagA, np - 1);
+  const val = h.reduce((s, x) => s + (tieneH(x) ? (x.j === null ? minimo(impDeK(x.k)) : precioDe(impDeK(x.k), x.j)) : 0), 0);
+  $('#vista').innerHTML = `<a href="#albumes">Todos los álbumes</a><h1 style="margin-top:8px">${esc(a.n)}</h1><p class="nota">Tienes ${t} de ${h.length} huecos. ${val ? `Una copia de cada una de las que tienes vale ${dinero(val)} en ${esc(fuente().n)}.` : ''}</p>
+  <div class="filtros"><select id="amodo" aria-label="Vista">${ops([['hoja', 'Hojas de 9'], ['todo', 'Todas seguidas'], ['faltan', 'Solo las que faltan']], modoA)}</select>${a.tipo !== 'libre' ? `<label class="chk"><input type="checkbox" id="aacab"${a.acab ? ' checked' : ''}> Un hueco por cada acabado</label>` : ''}<button data-a="ren-album">Cambiar nombre</button><button data-a="borrar-album">Eliminar álbum</button></div><div id="res"></div>`;
+  const pinta = (x) => { const n = tieneH(x); return celda(x.k, { falta: !n, x: n ? '×' + n : 0, sub: `${esc(P(impDeK(x.k)).num)}${x.j !== null ? ' · ' + ACABADO[x.j] : ''}`, precio: x.j !== null ? dinero(precioDe(impDeK(x.k), x.j)) : undefined }) + (a.tipo === 'libre' ? `` : ''); };
+  if (!h.length) $('#res').innerHTML = '<div class="vacio"><p>Este álbum está vacío. Abre una carta del catálogo y añádela aquí.</p><button class="p" data-ir="catalogo">Ir al catálogo</button></div>';
+  else if (modoA === 'hoja') $('#res').innerHTML = `<div class="pag">${h.slice(pagA * 9, pagA * 9 + 9).map(pinta).join('')}</div><div class="acc" style="justify-content:center"><button data-pag="-1"${pagA ? '' : ' disabled'}>Anterior</button><span class="chk">Hoja ${pagA + 1} de ${np}</span><button data-pag="1"${pagA < np - 1 ? '' : ' disabled'}>Siguiente</button></div>`;
+  else { $('#res').innerHTML = '<div class="rej"></div>'; porTandas($('#res .rej'), modoA === 'faltan' ? h.filter((x) => !tieneH(x)) : h, pinta); }
+}
+
+/* ---------- Mazos ---------- */
+function vMazos(u) {
+  if (u) return vMazo(u);
+  $('#vista').innerHTML = `<h1>Mazos</h1><form class="filtros" id="fma"><input name="n" placeholder="Nombre del mazo" aria-label="Nombre" required><select name="f" aria-label="Formato">${ops(Object.entries(FORMATO), 'commander', 'Sin formato')}</select><button class="p">Crear mazo</button></form><div class="lista">${mazos.map((m) => `<a href="#mazos-${m.u}"><b>${esc(m.n)}</b><small>${FORMATO[m.f] || 'Sin formato'} · ${m.c.reduce((s, x) => s + (x.z === 's' ? 0 : x.n), 0)} cartas</small></a>`).join('')}</div>${mazos.length ? '' : '<p class="vacio">Aún no tienes mazos.</p>'}`;
+}
+const mazoAct = () => mazos.find((m) => m.u === ruta()[1]), albumAct = () => albumes.find((a) => a.u === ruta()[1]);
+function grupoTipo(t) { t = t.toLowerCase(); for (const [a, b] of [['creature', 'Criaturas'], ['planeswalker', 'Planeswalkers'], ['land', 'Tierras'], ['instant', 'Instantáneos'], ['sorcery', 'Conjuros'], ['artifact', 'Artefactos'], ['enchantment', 'Encantamientos'], ['battle', 'Batallas']]) if (t.includes(a)) return b; return 'Otras'; }
+const basica = (c) => /^Basic /.test(c[1]);
+function vMazo(u) {
+  const m = mazos.find((x) => x.u === u); if (!m) return (location.hash = 'mazos');
+  resolver(m.c.map((x) => x.id));
+  const l = m.c.map((x) => { const k = kDe(x.id); return k === undefined ? null : { x, k, i: impDeK(k), c: K.cartas[K.P.c[impDeK(k)]], ci: K.P.c[impDeK(k)] }; }).filter(Boolean);
+  const cu = (z) => l.filter((y) => z.includes(y.x.z)).reduce((s, y) => s + y.x.n, 0), princ = cu('mc'), banq = cu('s');
+  const tot = l.reduce((s, y) => s + minimo(y.i) * y.x.n, 0), nec = new Map(); l.forEach((y) => nec.set(y.ci, (nec.get(y.ci) || 0) + y.x.n));
+  let faltan = 0, coste = 0; nec.forEach((n, ci) => { const q = Math.max(0, n - (tengoC.get(ci) || 0)); if (q) { faltan += q; coste += q * minimo(l.find((y) => y.ci === ci).i); } });
+  const fi = K.formatos.indexOf(m.f), av = [];
+  if (fi >= 0) {
+    const mal = l.filter((y) => !(y.c[5] & (1 << fi))); if (mal.length) av.push('No legales en ' + FORMATO[m.f] + ': ' + [...new Set(mal.map((y) => y.c[0]))].join(', '));
+    const uno = ['commander', 'brawl'].includes(m.f);
+    nec.forEach((n, ci) => { const c = K.cartas[ci], max = uno || c[6] & (1 << fi) ? 1 : 4; if (n > max && !basica(c)) av.push(`${n} copias de ${c[0]}; lo normal es un máximo de ${max}`); });
+    if (m.f === 'commander') { if (princ !== 100) av.push(`Un mazo de Commander tiene 100 cartas y este lleva ${princ}`); const com = l.filter((y) => y.x.z === 'c'); if (!com.length) av.push('Falta elegir comandante'); else { const id = com.map((y) => y.c[2]).join(''), f = l.filter((y) => [...y.c[2]].some((q) => !id.includes(q))); if (f.length) av.push('Fuera de la identidad de color: ' + f.map((y) => y.c[0]).join(', ')); } }
+    else if (!uno && princ < 60) av.push(`El mínimo es 60 cartas y este lleva ${princ}`); if (!uno && banq > 15) av.push(`El banquillo admite 15 cartas y este lleva ${banq}`);
+  }
+  const cur = Array(8).fill(0); l.forEach((y) => y.x.z !== 's' && !/Land/.test(y.c[1]) && (cur[Math.min(7, Math.floor(y.c[3]))] += y.x.n)); const mx = Math.max(1, ...cur);
+  const gr = new Map(); l.forEach((y) => { const g = y.x.z === 'c' ? 'Comandante' : y.x.z === 's' ? 'Banquillo' : grupoTipo(y.c[1]); gr.has(g) ? gr.get(g).push(y) : gr.set(g, [y]); });
+  const ord = ['Comandante', 'Criaturas', 'Planeswalkers', 'Instantáneos', 'Conjuros', 'Artefactos', 'Encantamientos', 'Batallas', 'Otras', 'Tierras', 'Banquillo'];
+  $('#vista').innerHTML = `<a href="#mazos">Todos los mazos</a><h1 style="margin-top:8px">${esc(m.n)}</h1><div class="total"><div class="m"><b>${princ}${banq ? ' + ' + banq : ''}</b><span>cartas</span></div><div class="m"><b>${dinero(tot)}</b><span>precio en ${esc(fuente().n)}</span></div><div class="m"><b>${faltan}</b><span>te faltan${coste ? ` (${dinero(coste)})` : ''}</span></div></div>
+  <div class="filtros"><select id="mfor" aria-label="Formato">${ops(Object.entries(FORMATO), m.f, 'Sin formato')}</select><button class="p" data-a="buscar-mazo">Añadir cartas</button><button data-a="pegar">Pegar una lista</button><button data-a="copiar">Copiar la lista</button><button data-a="ren-mazo">Cambiar nombre</button><button data-a="borrar-mazo">Eliminar mazo</button></div>
+  ${av.length ? `<ul>${av.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${l.length ? `<h2>Curva de maná</h2><div class="curva">${cur.map((n, i) => `<div>${n || ''}<i style="height:${(n / mx) * 75}%"></i>${i === 7 ? '7+' : i}</div>`).join('')}</div>` : '<p class="vacio">Mazo vacío.</p>'}
+  ${ord.filter((g) => gr.has(g)).map((g) => `<h2>${g} (${gr.get(g).reduce((s, y) => s + y.x.n, 0)})</h2><table><tbody>${gr.get(g).sort((a, b) => a.c[3] - b.c[3] || a.c[0].localeCompare(b.c[0])).map((y) => { const q = m.c.indexOf(y.x), te = tengoC.get(y.ci) || 0; return `<tr><td><button class="lk" data-ver="${y.k}">${esc(impreso(y.k) || y.c[0])}</button></td><td class="oc">${esc(y.c[4])}</td><td class="oc">${te >= nec.get(y.ci) ? 'La tienes' : `Tienes ${te} de ${nec.get(y.ci)}`}</td><td class="n">${dinero(minimo(y.i))}</td><td class="n"><button data-mq="${q},-1" aria-label="Quitar una">−</button> ${y.x.n} <button data-mq="${q},1" aria-label="Añadir una">+</button></td><td class="oc"><select data-mz="${q}" aria-label="Zona">${ops([['m', 'Principal'], ['s', 'Banquillo'], ['c', 'Comandante']], y.x.z)}</select></td></tr>`; }).join('')}</tbody></table>`).join('')}`;
+}
+function meter(m, k, n, z) { const id = idDe(k), x = m.c.find((y) => y.id === id && y.z === z); x ? (x.n += n) : m.c.push({ id, n, z }); }
+function pegarLista(m, t) {
+  const mapa = new Map(); K.cartas.forEach((c, i) => { for (const n of [c[0], c[0].split(' // ')[0]]) { const q = norm(n); if (!mapa.has(q) || /Token|^Card/.test(K.cartas[mapa.get(q)][1])) mapa.set(q, i); } });
+  prepararBusqueda(); let z = 'm'; const mal = [];
+  for (let l of t.split(/\r?\n/)) {
+    l = l.trim(); if (!l || l.startsWith('//')) continue;
+    if (/^(sideboard|banquillo|sb)\b:?$/i.test(l)) { z = 's'; continue; } if (/^(commander|comandante):?$/i.test(l)) { z = 'c'; continue; } if (/^(deck|mazo|main(deck)?|principal):?$/i.test(l)) { z = 'm'; continue; }
+    let zz = z; if (/^SB:/i.test(l)) { zz = 's'; l = l.slice(3).trim(); }
+    const r = l.match(/^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+[([]([a-z0-9]{2,6})[)\]](?:\s+(\S+))?)?(?:\s+\*[FE]\*)?$/i); const q = norm(r[2]);
+    let ci = mapa.get(q); if (ci === undefined) ci = busq.findIndex((b) => b.split('\n').includes(q)); if (ci === undefined || ci < 0) { mal.push(l); continue; }
+    const im = impDe[ci]; let i; if (r[3]) i = im.find((x) => K.sets[K.P.s[x]].c === r[3].toLowerCase() && (!r[4] || K.P.n[x] === r[4])) ?? im.find((x) => K.sets[K.P.s[x]].c === r[3].toLowerCase());
+    i ??= im.find((x) => tengoI.has(x)) ?? im.filter((x) => K.P.g[x] === '0' && minimo(x)).sort((a, b) => minimo(a) - minimo(b))[0] ?? im[0];
+    meter(m, K.P.o[i], +(r[1] || 1), zz);
+  }
+  return mal;
+}
+const listaTexto = (m) => [['c', 'Commander'], ['m', 'Deck'], ['s', 'Sideboard']].map(([z, t]) => { const x = m.c.filter((y) => y.z === z); return x.length ? t + '\n' + x.map((y) => { const k = kDe(y.id); if (k === undefined) return ''; const p = P(impDeK(k)); return `${y.n} ${p.nombre} (${p.s.c.toUpperCase()}) ${p.num}`; }).filter(Boolean).join('\n') : ''; }).filter(Boolean).join('\n\n');
+
+/* ---------- Ajustes ---------- */
+function vAjustes() {
+  $('#vista').innerHTML = `<h1>Ajustes</h1><h2>Copia de seguridad</h2><p>Tu colección se guarda solo en este navegador. Descarga una copia de vez en cuando: también sirve para pasarla a otro dispositivo.</p><div class="acc"><button class="p" data-a="exportar">Descargar copia</button><button data-a="importar">Cargar copia</button><button data-a="csv">Descargar colección en CSV</button></div><input type="file" id="arch" accept=".json" hidden>
+  <h2>Cambio de moneda</h2><label>1 € equivale a <input id="cambio" type="number" step="0.01" min="0.1" value="${aj.cambio}" style="width:110px"> dólares</label><p class="nota">Solo se usa con los precios que pones tú, cuando la página elegida trabaja en la otra moneda.</p>
+  <h2>Catálogo</h2><p>${K.objetos.toLocaleString('es-ES')} cartas registradas (${K.nP.toLocaleString('es-ES')} impresiones en todos sus idiomas) con datos de Scryfall del ${new Date(K.creado).toLocaleDateString('es-ES')}. Los precios vienen de ${PR.fuentes.map((f) => esc(f.n)).join(', ')}, a través de Scryfall y MTGJSON.</p><p class="nota">Aplicación no oficial, amparada por la Política de contenido de fans de Wizards of the Coast. No está aprobada ni respaldada por Wizards. Parte del material es propiedad de Wizards of the Coast. © Wizards of the Coast LLC.</p>`;
+}
+function bajar(n, t, tipo) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: tipo })); a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+const hoy = () => new Date().toLocaleDateString('sv');
+async function importar(f) {
+  try {
+    const d = JSON.parse(await f.text()); if (d.app !== 'album-mtg' || !Array.isArray(d.col)) throw new Error('no es una copia de Álbum MTG');
+    if (col.length && !(await preguntar('Cargar copia', `Se sustituirá lo que hay en este dispositivo (${col.length} entradas) por la copia (${d.col.length} entradas).`, null, 'Sustituir'))) return;
+    col = d.col; albumes = d.albumes || []; mazos = d.mazos || []; aj = { ...aj, ...d.aj }; enlazar(); await guardarCol(); await guardar('albumes', 'mazos', 'aj'); pintarFuente(); avisar('Copia cargada.'); ir();
+  } catch (e) { avisar('No se ha podido cargar: ' + e.message); }
+}
+function preguntar(t, x, v, ok = 'Aceptar') { return new Promise((res) => { abrir(`<h1>${esc(t)}</h1>${x ? `<p>${esc(x)}</p>` : ''}<form id="fp">${v !== null ? `<input name="v" aria-label="${esc(t)}" value="${esc(v)}" required style="width:100%">` : ''}<div class="acc"><button class="p">${esc(ok)}</button><button type="button" data-a="cerrar">Cancelar</button></div></form>`); const d = $('#ficha'); let r = false; $('#fp').onsubmit = (e) => { e.preventDefault(); e.stopPropagation(); r = v !== null ? $('#fp').v.value.trim() : true; d.close(); }; d.addEventListener('close', () => res(r), { once: true }); }); }
+
+/* ---------- Navegación y eventos ---------- */
+const ruta = () => { const [a, ...b] = (location.hash.slice(1) || 'coleccion').split('-'); return [a, b.join('-')]; };
+function ir() { const [r, u] = ruta(); document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + r)); obs?.disconnect(); ({ coleccion: vColeccion, catalogo: vCatalogo, albumes: vAlbumes, mazos: vMazos, ajustes: vAjustes }[r] || vColeccion)(u); }
+const repintar = () => { const y = scrollY; if (ruta()[0] === 'catalogo') pintarCat(); else ir(); scrollTo(0, y); };
+const pintarFuente = () => { $('#fuente').innerHTML = ops(PR.fuentes.map((f) => [f.c, `${f.n} (${f.m === 'EUR' ? '€' : '$'})`]), fuente().c); };
+let espera; const luego = (f) => { clearTimeout(espera); espera = setTimeout(f, 220); };
+
+const ACC = {
+  filtros: () => $('#ff').classList.toggle('ab'), cerrar: () => $('#ficha').close(), refrescar, manual, limpiar: () => { ff = vacioF(); vCatalogo(); },
+  'album-busqueda': async () => { const n = await preguntar('Guardar como álbum', 'El álbum tendrá un hueco por cada resultado de esta búsqueda y se actualizará con las cartas nuevas.', ff.q || 'Mi álbum'); if (!n) return; const a = { u: nuevoId(), n, tipo: 'busqueda', f: { ...ff } }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; },
+  'a-destino': async () => { const v = $('#adest').value; if (!v) return avisar('Elige un álbum o un mazo.'); destino = v; const u = v.slice(1); if (v[0] === 'a') { const a = albumes.find((x) => x.u === u); if (a.ids.includes(idDe(kVer))) return avisar('Ya está en ese álbum.'); a.ids.push(idDe(kVer)); await guardar('albumes'); avisar('Añadida a ' + a.n); } else { const m = mazos.find((x) => x.u === u); meter(m, kVer, 1, v[0]); await guardar('mazos'); avisar('Añadida a ' + m.n); } repintar(); },
+  'mas-otras': (b) => { const o = impDe[K.P.c[impDeK(kVer)]]; b.parentNode.innerHTML = o.map((x) => celda(K.P.o[x], { x: tengoI.get(x) ? '×' + tengoI.get(x) : 0, sub: `${esc(K.sets[K.P.s[x]].n)} ${esc(K.P.n[x])}` })).join(''); },
+  'borrar-copia': async (b) => { const q = col.find((e) => e.u === b.dataset.u); if (await preguntar('Quitar de la colección', `${nombreE(q)}, ${extras(q)}`, null, 'Quitar')) { col = col.filter((e) => e !== q); await guardarCol(); repintar(); } },
+  separar: async (b) => { const e = col.find((x) => x.u === b.dataset.u); if (e.n < 2) return; e.n--; const x = { ...e, u: nuevoId(), n: 1, aparte: true, t: Date.now() }; col.push(x); await guardarCol(); repintar(); editar(x.u); avisar('Copia separada. Marca aquí en qué se diferencia.'); },
+  'ren-album': async () => { const a = albumAct(), n = await preguntar('Cambiar nombre', '', a.n); if (n) { a.n = n; await guardar('albumes'); ir(); } },
+  'borrar-album': async () => { const a = albumAct(); if (await preguntar('Eliminar álbum', `Se eliminará «${a.n}». Tus cartas siguen en la colección.`, null, 'Eliminar')) { albumes = albumes.filter((x) => x !== a); await guardar('albumes'); location.hash = 'albumes'; } },
+  'ren-mazo': async () => { const m = mazoAct(), n = await preguntar('Cambiar nombre', '', m.n); if (n) { m.n = n; await guardar('mazos'); ir(); } },
+  'borrar-mazo': async () => { const m = mazoAct(); if (await preguntar('Eliminar mazo', `Se eliminará «${m.n}».`, null, 'Eliminar')) { mazos = mazos.filter((x) => x !== m); await guardar('mazos'); location.hash = 'mazos'; } },
+  'buscar-mazo': () => { destino = 'm' + ruta()[1]; location.hash = 'catalogo'; avisar('Abre una carta y pulsa Añadir para meterla en el mazo.'); },
+  pegar: () => abrir('<h1>Pegar una lista</h1><p>Una carta por línea, por ejemplo «4 Lightning Bolt» o «1 Sol Ring (C21) 263». Se admiten los apartados Commander, Deck y Sideboard.</p><form id="fl"><textarea name="t" aria-label="Lista" required></textarea><div class="acc"><button class="p">Añadir al mazo</button></div></form>'),
+  copiar: async () => { const t = listaTexto(mazoAct()); try { await navigator.clipboard.writeText(t); avisar('Lista copiada.'); } catch { abrir(`<h1>Lista del mazo</h1><textarea readonly>${esc(t)}</textarea>`); } },
+  exportar: () => bajar(`album-mtg-${hoy()}.json`, JSON.stringify({ app: 'album-mtg', v: 1, fecha: new Date().toISOString(), col: limpio(), albumes, mazos, aj }), 'application/json'),
+  importar: () => $('#arch').click(),
+  csv: () => { const q = (v) => { v = String(v ?? ''); if (/^[=+@\-\t]/.test(v)) v = "'" + v; return `"${v.replaceAll('"', '""')}"`; }; bajar(`coleccion-${hoy()}.csv`, '\ufeff' + [['Cantidad', 'Nombre', 'Edición', 'Número', 'Idioma', 'Acabado', 'Estado', 'Firmada', 'Firmante', 'Alterada', 'Prueba de artista', 'Error', 'Serie', 'Gradeo', 'Notas', `Precio ${fuente().n} (${fuente().m})`, 'Scryfall ID'], ...col.map((e) => [e.n, e.nombre, e.set, e.num, e.idi, ACABADO[e.fin], e.est, e.firma ? 'sí' : '', e.firmante, e.alter ? 'sí' : '', e.prueba ? 'sí' : '', e.error, e.serie, e.grad, e.notas, valor(e) / 100, e.id])].map((l) => l.map(q).join(',')).join('\r\n'), 'text/csv'); },
+};
+document.addEventListener('click', async (ev) => {
+  if (ev.target === $('#ficha')) return $('#ficha').close();
+  const b = ev.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.a) return ACC[d.a](b); if (d.ver) return ficha(+d.ver); if (d.editar) return editar(d.editar); if (d.ir) return (location.hash = d.ir);
+  if (d.pag) { pagA += +d.pag; return repintar(); }
+  if (d.mq) { const [q, n] = d.mq.split(',').map(Number), m = mazoAct(); m.c[q].n += n; if (m.c[q].n < 1) m.c.splice(q, 1); await guardar('mazos'); repintar(); }
+});
+document.addEventListener('input', (ev) => { const t = ev.target; if (t.id === 'cq') { fc.q = t.value; luego(pintarCol); } else if (t.dataset.f && t.tagName === 'INPUT') { ff[t.dataset.f] = t.type === 'checkbox' ? (t.checked ? '1' : '') : t.value; luego(pintarCat); } });
+document.addEventListener('change', async (ev) => {
+  const t = ev.target;
+  if (t.id === 'fuente') { aj.fuente = t.value; await guardar('aj'); const y = scrollY; ir(); scrollTo(0, y); }
+  else if (t.dataset.f && t.tagName === 'SELECT') { ff[t.dataset.f] = t.value; pintarCat(); }
+  else if ({ cset: 1, cfin: 1, cesp: 1, cord: 1, cmodo: 1 }[t.id]) { fc[t.id.slice(1)] = t.value; pintarCol(); }
+  else if (t.id === 'amodo') { modoA = t.value; ir(); } else if (t.id === 'aacab') { albumAct().acab = t.checked; await guardar('albumes'); ir(); }
+  else if (t.id === 'mfor') { mazoAct().f = t.value; await guardar('mazos'); ir(); } else if (t.dataset.mz) { const m = mazoAct(), [x] = m.c.splice(+t.dataset.mz, 1), k = kDe(x.id); meter(m, k, x.n, t.value); await guardar('mazos'); repintar(); }
+  else if (t.id === 'cambio') { aj.cambio = +t.value > 0 ? +t.value : 1.1; guardar('aj'); } else if (t.id === 'arch' && t.files[0]) { await importar(t.files[0]); t.value = ''; }
+  else if (t.name === 'k' && t.form) { const s = t.form.fin, v = s.value; s.innerHTML = ops(acabados(+t.value).map((j) => [j, ACABADO[j]]), v); const im = $('.iz .im', $('#ficha')); if (im) im.innerHTML = foto(+t.value); }
+});
+document.addEventListener('submit', async (ev) => {
+  const f = ev.target; ev.preventDefault();
+  if (f.id === 'fa') { const e = { ...leerForm(f), ...refDe(+f.k.value), t: Date.now() }, x = col.find((y) => igual(y, e)); x ? (x.n += e.n) : col.push({ u: nuevoId(), ...e }); await guardarCol(); navigator.storage?.persist?.(); repintar(); ficha(e.k); avisar('Añadida a tu colección.'); }
+  else if (f.id === 'fe') { const e = col.find((y) => y.u === f.dataset.u); Object.assign(e, leerForm(f), f.k ? refDe(+f.k.value) : { nombre: f.nombre.value.trim() }); if (f.foto?.files[0]) e.foto = await reducir(f.foto.files[0]); await guardarCol(); $('#ficha').close(); repintar(); avisar('Cambios guardados.'); }
+  else if (f.id === 'fm') { col.push({ u: nuevoId(), ...leerForm(f), nombre: f.nombre.value.trim(), foto: await reducir(f.foto.files[0]), t: Date.now() }); await guardarCol(); $('#ficha').close(); repintar(); }
+  else if (f.id === 'fal') { const s = f.set.value, n = f.n.value.trim() || (s ? K.sets[K.setDe.get(s)].n : 'Mi álbum'), a = { u: nuevoId(), n, tipo: s ? 'set' : 'libre', ...(s ? { set: s } : { ids: [] }) }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; }
+  else if (f.id === 'fma') { const m = { u: nuevoId(), n: f.n.value.trim(), f: f.f.value, c: [] }; mazos.push(m); await guardar('mazos'); location.hash = 'mazos-' + m.u; }
+  else if (f.id === 'fl') { const m = mazoAct(), mal = pegarLista(m, f.t.value); await guardar('mazos'); ir(); if (mal.length) abrir(`<h1>Cartas no encontradas</h1><p>El resto se ha añadido al mazo.</p><ul>${mal.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`); else { $('#ficha').close(); avisar('Lista añadida.'); } }
+});
+addEventListener('hashchange', () => { if ($('#ficha').open) $('#ficha').close(); ir(); scrollTo(0, 0); });
+(async () => {
+  try {
+    await cargar(); col = (await leer('col')) || []; albumes = (await leer('albumes')) || []; mazos = (await leer('mazos')) || []; aj = { ...aj, ...(await leer('aj')) }; vivos = (await leer('vivos')) || {};
+    enlazar(); pintarFuente(); ir(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+  } catch (e) { console.error(e); $('#vista').innerHTML = `<p class="vacio">No se ha podido abrir el catálogo: ${esc(e.message)}</p>`; }
+})();

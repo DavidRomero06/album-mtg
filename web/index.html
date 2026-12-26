@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Álbum MTG</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header>
+  <strong>Álbum MTG</strong>
+  <nav aria-label="Secciones">
+    <a href="#coleccion">Colección</a><a href="#catalogo">Catálogo</a><a href="#albumes">Álbumes</a><a href="#mazos">Mazos</a><a href="#ajustes">Ajustes</a>
+  </nav>
+  <label class="fuente">Precios de <select id="fuente"></select></label>
+</header>
+<main id="vista"><p class="vacio" id="carga">Cargando el catálogo…</p></main>
+<dialog id="ficha" aria-label="Ficha"></dialog>
+<div id="aviso" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
