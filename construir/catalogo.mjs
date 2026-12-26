@@ -150,6 +150,7 @@ async function main() {
   const precios = { creado: todo.updated_at, fechaMj, fuentes: Object.keys(precio).map((c) => ({ c, n: FUENTES[c][0], m: FUENTES[c][1] })), p: precio };
   const gz = (n, d) => { const b = zlib.gzipSync(d, { level: 9 }); fs.writeFileSync(path.join(SALIDA, n), b); return b.length; };
   const tam = [gz('catalogo.json.gz', JSON.stringify(catalogo)), gz('precios.json.gz', JSON.stringify(precios)), gz('ids.bin.gz', ids)];
+  fs.writeFileSync(path.join(SALIDA, 'version.json'), JSON.stringify({ v: `${todo.updated_at}_${fechaMj}` }));
   console.log(JSON.stringify({ objetos, impresiones: lista.length, cartas: cartas.length, ediciones: sets.length, idiomas: idiomas.l, bytes: tam,
     conPrecio: Object.fromEntries(Object.entries(precio).map(([f, t]) => [f, t[0].filter((_, i) => t[0][i] || t[1][i] || t[2][i]).length])) }, null, 1));
 }
