@@ -8,7 +8,7 @@ const h = (x) => p.evaluate((x) => { location.hash = x; }, x).then(() => p.waitF
 const eq = (a, b) => assert.equal(a.replace(/\s/g, ' '), b);
 await p.goto('file://' + path.resolve(process.argv[2])); await p.waitForSelector('#tot'); eq(await tot(), '0,00 €');
 // catálogo: nombre español, una por carta, digital oculta
-await h('catalogo'); assert.match(await p.textContent('#cuenta'), /^31 cartas/);
+await h('catalogo'); assert.match(await p.textContent('#cuenta'), /^32 cartas/);
 await p.fill('#q', 'relampago'); await p.waitForTimeout(400); assert.equal(await p.locator('#res .c').count(), 1);
 await p.click('#res .c'); assert.equal(await p.locator('#otras .c').count(), 3); await p.click('#otras .c:has-text("Edición aaa")');
 // 3 iguales se suman; la firmada va aparte
@@ -16,13 +16,19 @@ const add = async (o) => { for (const [k, v] of Object.entries(o)) typeof v === 
 await add({ n: '2' }); await add({}); await add({ firma: true, firmante: 'Artista Uno', manual: '20' }); await add({ fin: '1', k: { label: 'Español' } });
 await p.click('[data-a=cerrar]'); await h('coleccion'); assert.equal(await p.locator('#res .c').count(), 3); eq(await tot(), '28,50 €');
 if (cap) await p.screenshot({ path: cap + '/coleccion.png' });
+// versiones casi iguales: explica la marca y deja corregir la versión de una copia
+await h('catalogo'); await p.fill('#q', 'vigia'); await p.waitForTimeout(400); await p.click('#res .c'); await p.click('#otras .c:has-text("aaa 72")');
+assert.equal(await p.locator('.versiones').first().locator('.ver').count(), 2); assert.match(await p.textContent('.ver:has-text("AAA-72")'), /símbolo de Planeswalker en la esquina/); assert.match(await p.textContent('.ver.esta'), /No tiene ningún símbolo de Planeswalker/); assert.equal(await p.locator('#ficha details .ver').count(), 2);
+await p.selectOption('#fa [name=fin]', '1'); await p.click('#fa button.p'); await p.waitForTimeout(150); await p.click('[data-a=cerrar]'); await h('coleccion'); await p.click('#res .c:has-text("Vigía")');
+await p.click('.ver:has-text("AAA-72") button'); await p.waitForTimeout(200); assert.match(await p.textContent('#ficha .dos p'), /plst nº AAA-72|Edición plst/); assert.equal(await p.inputValue('#fe [name=fin]'), '0');
+await p.click('[data-a=borrar-copia]'); await p.click('#fp button.p'); await p.waitForTimeout(200); eq(await tot(), '28,50 €');
 // separar una copia de las tres
 await p.click('#res .c:has-text("×3")'); await p.click('[data-a=separar]'); await p.check('#fe [name=alter]'); await p.click('#fe button.p'); await p.waitForTimeout(150);
 assert.equal(await p.locator('#res .c').count(), 4); eq(await tot(), '28,50 €');
 await p.selectOption('#fuente', 'cardkingdom'); await p.waitForTimeout(150); eq(await tot(), '32,47 US$'); // 3×3,49 + 20€×1,1 ; foil sin precio
 await p.selectOption('#fuente', 'cardmarket');
 // álbumes
-await h('albumes'); await p.selectOption('#fal select', 'aaa'); await p.click('#fal button'); await p.waitForTimeout(200); assert.match(await p.textContent('.nota'), /1 de 30/); assert.equal(await p.locator('.pag .c').count(), 9);
+await h('albumes'); await p.selectOption('#fal select', 'aaa'); await p.click('#fal button'); await p.waitForTimeout(200); assert.match(await p.textContent('.nota'), /1 de 31/); assert.equal(await p.locator('.pag .c').count(), 9);
 await p.click('[data-pag="1"]'); assert.match(await p.textContent('#res'), /Hoja 2 de 4/); if (cap) await p.screenshot({ path: cap + '/album.png' });
 await h('albumes'); await p.fill('#fal input', 'Favoritas'); await p.click('#fal button'); await p.waitForTimeout(150);
 await h('catalogo'); await p.click('#res .c'); await p.selectOption('#adest', { label: 'Álbum: Favoritas' }); await p.click('[data-a=a-destino]'); await p.waitForTimeout(150); await p.click('[data-a=cerrar]');
