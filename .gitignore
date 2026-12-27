@@ -1,4 +1,5 @@
 descargas/
+node_modules/
 web/datos/
 *.html
 !web/index.html

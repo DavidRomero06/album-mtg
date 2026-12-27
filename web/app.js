@@ -172,7 +172,7 @@ const viejo = () => { const d = Math.floor((Date.now() - new Date(PR.creado)) / 
 const notaPrecios = () => `${viejo()}Precios del ${new Date(PR.creado).toLocaleDateString('es-ES')}. Son precios de referencia por impresión y acabado: no tienen en cuenta el estado, el idioma ni la firma. En una copia especial puedes poner tu propio precio.`;
 function pintarCol() {
   const l = filtrarCol(), r = $('#res');
-  if (!col.length) { r.innerHTML = '<div class="vacio"><p>Todavía no has añadido ninguna carta.</p><button class="p" data-ir="catalogo">Buscar cartas en el catálogo</button></div>'; return; }
+  if (!col.length) { r.innerHTML = '<div class="vacio"><p>Todavía no has añadido ninguna carta.</p><button class="p" data-ir="catalogo">Buscar cartas en el catálogo</button> <button data-ir="escanear">Escanear con la cámara</button></div>'; return; }
   if (!l.length) { r.innerHTML = '<p class="vacio">Ninguna copia cumple esos filtros.</p>'; return; }
   const sub = (e) => `${esc((e.set || 'propia').toUpperCase())} ${esc(e.num || '')} · ${esc(extras(e))}`;
   if (fc.modo === 'tab') {
@@ -207,7 +207,7 @@ function vCatalogo() {
   const te = new Map(); K.etiq.forEach((e) => e.split(' ').forEach((t) => t && !t.startsWith('luces_') && te.set(t, etq(t))));
   const f = ff;
   $('#vista').innerHTML = `<h1>Catálogo</h1><p class="nota">${K.nP.toLocaleString('es-ES')} impresiones distintas de ${K.cartas.length.toLocaleString('es-ES')} cartas, ${K.objetos.toLocaleString('es-ES')} contando cada idioma, en ${K.sets.length} ediciones. <a href="#faltan">¿No encuentras una carta? Súbela</a></p>${barraMazo()}
-  <div class="filtros" id="ff"><input type="search" id="q" data-f="q" placeholder="Nombre en cualquier idioma" value="${esc(f.q)}"><button class="mf" data-a="filtros">Filtros</button><select data-f="set" aria-label="Edición">${opSets(f.set, 'Todas las ediciones')}</select><select data-f="idi" aria-label="Idioma">${ops(K.idiomas.map((x) => [x, IDIOMA[x] || x]), f.idi, 'Cualquier idioma')}</select><select data-f="fin" aria-label="Acabado">${ops(ACABADO.map((a, i) => [i, a]), f.fin, 'Cualquier acabado')}</select><select data-f="etq" aria-label="Versión">${ops([...te].sort((a, b) => a[1].localeCompare(b[1])), f.etq, 'Cualquier versión')}</select><select data-f="rar" aria-label="Rareza">${ops(Object.entries(RAREZA), f.rar, 'Cualquier rareza')}</select><select data-f="col" aria-label="Color">${ops([['W', 'Blanco'], ['U', 'Azul'], ['B', 'Negro'], ['R', 'Rojo'], ['G', 'Verde'], ['M', 'Multicolor'], ['X', 'Incoloro']], f.col, 'Cualquier color')}</select><select data-f="tipo" aria-label="Tipo">${ops(TIPOS, f.tipo, 'Cualquier tipo')}</select><input data-f="art" placeholder="Artista" aria-label="Artista" value="${esc(f.art)}"><select data-f="tengo" aria-label="En mi colección">${ops([['si', 'Las que tengo'], ['no', 'Las que me faltan']], f.tengo, 'Las tenga o no')}</select>
+  <div class="filtros" id="ff"><input type="search" id="q" data-f="q" placeholder="Nombre en cualquier idioma" value="${esc(f.q)}"><button class="cam" data-ir="escanear">Escanear</button><button class="mf" data-a="filtros">Filtros</button><select data-f="set" aria-label="Edición">${opSets(f.set, 'Todas las ediciones')}</select><select data-f="idi" aria-label="Idioma">${ops(K.idiomas.map((x) => [x, IDIOMA[x] || x]), f.idi, 'Cualquier idioma')}</select><select data-f="fin" aria-label="Acabado">${ops(ACABADO.map((a, i) => [i, a]), f.fin, 'Cualquier acabado')}</select><select data-f="etq" aria-label="Versión">${ops([...te].sort((a, b) => a[1].localeCompare(b[1])), f.etq, 'Cualquier versión')}</select><select data-f="rar" aria-label="Rareza">${ops(Object.entries(RAREZA), f.rar, 'Cualquier rareza')}</select><select data-f="col" aria-label="Color">${ops([['W', 'Blanco'], ['U', 'Azul'], ['B', 'Negro'], ['R', 'Rojo'], ['G', 'Verde'], ['M', 'Multicolor'], ['X', 'Incoloro']], f.col, 'Cualquier color')}</select><select data-f="tipo" aria-label="Tipo">${ops(TIPOS, f.tipo, 'Cualquier tipo')}</select><input data-f="art" placeholder="Artista" aria-label="Artista" value="${esc(f.art)}"><select data-f="tengo" aria-label="En mi colección">${ops([['si', 'Las que tengo'], ['no', 'Las que me faltan']], f.tengo, 'Las tenga o no')}</select>
   <label class="chk"><input type="checkbox" data-f="todas"${f.todas ? ' checked' : ''}> Todas las versiones</label><label class="chk"><input type="checkbox" data-f="dig"${f.dig ? ' checked' : ''}> Incluir solo digitales</label><button data-a="limpiar">Quitar filtros</button><button data-a="album-busqueda">Guardar como álbum</button></div><p class="nota" id="cuenta"></p><div id="res"><div class="rej"></div></div>`;
   pintarCat();
 }
@@ -318,6 +318,8 @@ async function reducir(f) { if (!f?.size) return ''; const b = await createImage
 // Solo se suman cantidades entre copias corrientes e idénticas; una copia con cualquier modificación va siempre aparte.
 const especial = (e) => !!(e.firma || e.alter || e.prueba || e.error || e.serie || e.grad || e.manual || e.notas || e.aparte);
 const igual = (a, b) => !especial(a) && !especial(b) && ['id', 'fin', 'est'].every((x) => (a[x] || '') === (b[x] || ''));
+
+async function anadirCol(f) { const e = { ...leerForm(f), ...refDe(+f.k.value), t: Date.now() }, x = col.find((y) => igual(y, e)); x ? (x.n += e.n) : col.push({ u: nuevoId(), ...e }); await guardarCol(); await crearAlbumesEd([e.set]); navigator.storage?.persist?.(); return e; }
 
 /* ---------- Álbumes ---------- */
 const huecos = (a) => {
@@ -574,8 +576,8 @@ function preguntar(t, x, v, ok = 'Aceptar') { return new Promise((res) => { abri
 
 /* ---------- Navegación y eventos ---------- */
 const ruta = () => { const [a, ...b] = (location.hash.slice(1) || 'coleccion').split('-'); return [a, b.join('-')]; };
-function ir() { const [r, u] = ruta(); if (r !== 'catalogo') paraMazo = ''; document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + r)); obs?.disconnect(); ({ coleccion: vColeccion, catalogo: vCatalogo, albumes: vAlbumes, mazos: vMazos, faltan: vFaltan, avisos: vAvisos, ajustes: vAjustes }[r] || vColeccion)(u); }
-const repintar = () => { if ($('#fpet')?.nombre.value) return; const y = scrollY; if (ruta()[0] === 'catalogo') pintarCat(); else ir(); scrollTo(0, y); };
+function ir() { const [r, u] = ruta(); if (r !== 'catalogo') paraMazo = ''; if (r !== 'escanear') pararCamara(); document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + r)); obs?.disconnect(); ({ coleccion: vColeccion, catalogo: vCatalogo, escanear: vEscanear, albumes: vAlbumes, mazos: vMazos, faltan: vFaltan, avisos: vAvisos, ajustes: vAjustes }[r] || vColeccion)(u); }
+const repintar = () => { if ($('#fpet')?.nombre.value || ruta()[0] === 'escanear') return; const y = scrollY; if (ruta()[0] === 'catalogo') pintarCat(); else ir(); scrollTo(0, y); };
 const pintarFuente = () => { $('#fuente').innerHTML = ops(PR.fuentes.map((f) => [f.c, `${f.n} (${f.m === 'EUR' ? '€' : '$'})`]), fuente().c); };
 let espera; const luego = (f) => { clearTimeout(espera); espera = setTimeout(f, 220); };
 
@@ -621,7 +623,7 @@ document.addEventListener('change', async (ev) => {
 });
 document.addEventListener('submit', async (ev) => {
   const f = ev.target; ev.preventDefault();
-  if (f.id === 'fa') { const e = { ...leerForm(f), ...refDe(+f.k.value), t: Date.now() }, x = col.find((y) => igual(y, e)); x ? (x.n += e.n) : col.push({ u: nuevoId(), ...e }); await guardarCol(); await crearAlbumesEd([e.set]); navigator.storage?.persist?.(); repintar(); ficha(e.k); avisar(`Añadida a tu colección y al álbum «${albumEd(e.set).n}».`); }
+  if (f.id === 'fa') { const e = await anadirCol(f); repintar(); ficha(e.k); avisar(`Añadida a tu colección y al álbum «${albumEd(e.set).n}».`); }
   else if (f.id === 'fe') { const e = col.find((y) => y.u === f.dataset.u); Object.assign(e, leerForm(f), f.k ? refDe(+f.k.value) : { nombre: f.nombre.value.trim() }); if (f.foto?.files[0]) e.foto = await reducir(f.foto.files[0]); await guardarCol(); $('#ficha').close(); repintar(); avisar('Cambios guardados.'); }
   else if (f.id === 'fm') { col.push({ u: nuevoId(), ...leerForm(f), nombre: f.nombre.value.trim(), foto: await reducir(f.foto.files[0]), t: Date.now() }); await guardarCol(); $('#ficha').close(); repintar(); }
   else if (f.id === 'fal') { const s = f.set.value, ya = s && !f.n.value.trim() && albumEd(s); if (ya) { ya.hay = false; soloF = false; await guardar('albumes'); return (location.hash = 'albumes-' + ya.u); } const n = f.n.value.trim() || (s ? K.sets[K.setDe.get(s)].n : 'Mi álbum'), a = { u: nuevoId(), n, tipo: s ? 'set' : 'libre', ...(s ? { set: s } : { ids: [] }) }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; }
