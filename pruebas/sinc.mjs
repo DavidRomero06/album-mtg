@@ -58,6 +58,9 @@ await fetch(`${RAIZ}:commit`, { method: 'POST', body: JSON.stringify({ writes: [
 // recuperar con la clave completa
 const E = await nuevo(); await con(E, s); await quieto(E); assert.equal((await n(E))[0], 902);
 await A.evaluate(() => { location.hash = 'coleccion'; }); await A.reload(); await A.waitForSelector('#tot'); await quieto(A); assert.equal((await n(A))[0], 902); for (const p of [A, E]) assert.deepEqual(await todo(p), { aj: { fuente: 'tcgplayer', cambio: 1.25 }, sel: 'tcgplayer', m: 4, v: [222, 444] });
+// un álbum suelto de fichas que ya estaba en la nube se une al de su edición sin pisar el que otro dispositivo había renombrado
+await A.evaluate(async () => { albumes.push({ u: 'ed-taaa', n: 'Edición taaa', tipo: 'set', set: 'taaa', hay: true }, { u: 'ed-aaa', n: 'Mi edición', tipo: 'set', set: 'aaa', hay: true }); await guardar('albumes'); }); await ya(A); await ya(E); await ya(E); await ya(A);
+for (const p of [A, E]) assert.deepEqual(await p.evaluate(() => albumes.filter((a) => a.set).map((a) => [a.u, a.n])), [['ed-aaa', 'Mi edición']]);
 // versión nueva del catálogo: se descarga en segundo plano y entra en la siguiente apertura
 const vf = W + '/datos/version.json', o = fs.readFileSync(vf); bajadas = 0; fs.writeFileSync(vf, '{"v":"nueva"}'); await A.reload(); await A.waitForTimeout(800); assert.equal(bajadas, 3); await A.reload(); await A.waitForSelector('#tot'); assert.equal(await A.evaluate(() => VER), 'nueva'); assert.equal(await A.evaluate(async () => (await (await caches.open(CD)).keys()).length <= 6), true); fs.writeFileSync(vf, o);
 assert.deepEqual(errores, []); console.log('Sincronización correcta'); await nav.close(); srv.close();

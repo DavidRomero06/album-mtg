@@ -34,6 +34,7 @@ button.lk{background:none;border:0;color:var(--ac);padding:4px;min-height:0;text
 .im i{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:10px;font-style:normal;font-size:14px;color:var(--sua)}
 .falta .im i{display:none}.falta .im{background:var(--bg)}
 .falta .im img{filter:grayscale(1);opacity:.5}
+.sec small{color:var(--sua);font:14px system-ui,sans-serif}.rej .sec{grid-column:1/-1;margin:14px 0 0}.rej .sec:first-child{margin-top:0}
 .luz .c:not(.falta) .im{box-shadow:0 0 0 1px #c9b4ff,0 0 18px #a77bffb3}
 .c .x{position:absolute;right:6px;top:6px;background:var(--acbg);color:#fff;border-radius:20px;padding:1px 9px;font-weight:700;font-size:14px}
 .c .t{display:block;font-size:14px;font-weight:600;margin-top:6px;line-height:1.25}
