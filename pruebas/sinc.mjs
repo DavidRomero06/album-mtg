@@ -2,7 +2,7 @@
 // Antes: npx firebase-tools emulators:start --only firestore --project demo-album (puerto 8085, con firestore.rules)
 import { createRequire } from 'node:module'; import assert from 'node:assert/strict'; import http from 'node:http'; import fs from 'node:fs';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright'); const W = process.argv[2], EMU = process.env.EMULADOR || 'http://127.0.0.1:8085'; let bajadas = 0;
-const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = W + (u === '/' ? '/index.html' : u); if (u.includes('.gz')) bajadas++; if (!fs.existsSync(f)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', { html: 'text/html', js: 'text/javascript', css: 'text/css' }[f.split('.').pop()] || 'application/octet-stream'); let b = fs.readFileSync(f); if (u === '/app.js') b = String(b).replace(/const PROYECTO = '[^']*'/, "const PROYECTO = 'demo-album'").replace(/const listaDe = \{/, 'let peticiones = []; const listaDe = { peticiones: () => peticiones,'); r.end(b); }).listen(0); const URLA = `http://localhost:${srv.address().port}/`;
+const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = W + (u === '/' ? '/index.html' : u); if (u.includes('.gz')) bajadas++; if (!fs.existsSync(f)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', { html: 'text/html', js: 'text/javascript', css: 'text/css' }[f.split('.').pop()] || 'application/octet-stream'); let b = fs.readFileSync(f); if (u === '/app.js') b = String(b).replace(/const PROYECTO = '[^']*'/, "const PROYECTO = 'demo-album'").replace(/const listaDe = \{/, 'let peticiones = []; const listaDe = { peticiones: () => peticiones,').replace(/const ponDe = \{/, 'const ponDe = { peticiones: (v) => { peticiones = v; },'); r.end(b); }).listen(0); const URLA = `http://localhost:${srv.address().port}/`;
 const RAIZ = EMU + '/v1/projects/demo-album/databases/(default)/documents';
 await fetch(EMU + '/emulator/v1/projects/demo-album/databases/(default)/documents', { method: 'DELETE' });
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; let commits = 0, leidos = 0, antesDeEscribir = null, cortado = false;
@@ -31,11 +31,20 @@ await ya(A); await ya(B); await ya(A); for (const p of [A, B]) assert.deepEqual(
 // los dos cambian la misma carta y B se cuela entre la lectura y la escritura de A: gana el cambio más reciente
 await A.evaluate(async () => { col[0].notas = 'viejo'; await guardarCol(); }); await B.waitForTimeout(20); await B.evaluate(async () => { col[0].notas = 'nuevo'; await guardarCol(); });
 antesDeEscribir = () => ya(B); await ya(A); for (const p of [A, B]) assert.equal(await p.evaluate(() => col[0].notas), 'nuevo');
+// ajustes, mazos y precios: cada uno cambia algo distinto y los dos acaban igual
+const id = (p, i) => p.evaluate((i) => idDe(K.P.o[i]), i), luego = '2099-01-01T00:00:00Z';
+await A.selectOption('#fuente', 'tcgplayer'); await ajustes(B); await B.fill('#cambio', '1.25'); await B.press('#cambio', 'Tab');
+await A.evaluate(async () => { mazos.push({ u: 'mz', n: 'Mi mazo', f: 'modern', c: [{ id: idDe(K.P.o[0]), n: 4, z: 'm' }] }); await guardar('mazos'); });
+const i0 = await id(A, 0), i1 = i0[0] + (await id(A, 1)).slice(1); // mismo grupo de precios
+await A.evaluate(async ([i, t]) => { vivos[i] = { t, cardmarket: [111], tcgplayer: [222] }; await guardar('vivos'); }, [i0, luego]); await B.evaluate(async ([i, t]) => { vivos[i] = { t, cardmarket: [333], tcgplayer: [444] }; await guardar('vivos'); }, [i1, luego]);
+await ya(A); await ya(B); await ya(A); await ya(B); const todo = (p) => p.evaluate(([a, b]) => ({ aj: { ...aj }, sel: $('#fuente').value, m: mazos.find((x) => x.u === 'mz')?.c[0].n, v: [vivos[a]?.tcgplayer[0], vivos[b]?.tcgplayer[0]] }), [i0, i1]);
+for (const p of [A, B]) assert.deepEqual(await todo(p), { aj: { fuente: 'tcgplayer', cambio: 1.25 }, sel: 'tcgplayer', m: 4, v: [222, 444] });
+{ const k = commits; await ya(A); await ya(B); assert.equal(commits, k, 'los precios no rebotan entre dispositivos'); }
 // sin conexión: se avisa, no se pierde nada y luego se envía
 cortado = true; await add(A, 2); await A.evaluate(() => sincronizar()); assert.match(await A.evaluate(() => estadoS), /Sin conexión/); cortado = false; await ya(A); await ya(B); assert.deepEqual(await n(B), [2, 6, 1]);
 // colección grande y fotos: varios lotes y varias páginas; el tercer dispositivo lo recibe todo
 await A.evaluate(async () => { for (let i = 0; i < 900; i++) col.push({ u: 'g' + i, n: 1, fin: 0, est: 'NM', nombre: 'G' + i, foto: i < 40 ? 'x'.repeat(150000) : '', t: 1 }); await guardarCol(); }); await ya(A);
-await con(C, await codigo(A)); await quieto(C); assert.deepEqual(await n(C), [902, 906, 1]); assert.equal(await C.evaluate(() => col.filter((e) => e.foto?.length === 150000).length), 40);
+await con(C, await codigo(A)); await quieto(C); assert.deepEqual(await n(C), [902, 906, 1]); assert.deepEqual((await todo(C)).aj, { fuente: 'tcgplayer', cambio: 1.25 }, 'un dispositivo nuevo recibe los ajustes, no los pisa'); assert.equal(await C.evaluate(() => col.filter((e) => e.foto?.length === 150000).length), 40);
 await new Promise((r) => setTimeout(r, 10500)); await ya(C); leidos = 0; await ya(C); assert.equal(leidos, 0, 'sin cambios no se relee nada');
 // peticiones: copia pública sin `visto`, y vacía al borrarla
 const pub = async () => (await (await fetch(RAIZ + '/peticiones')).json()).documents.map((d) => d.fields.d.stringValue);
@@ -48,7 +57,7 @@ assert.equal(await w('meta/clave', { s: v(mal) }), 403); assert.equal(await w(`d
 await fetch(`${RAIZ}:commit`, { method: 'POST', body: JSON.stringify({ writes: [{ update: { name: `${D}/codigos/BBBBBBBB`, fields: { s: v(s), hasta: { timestampValue: new Date(Date.now() - 1000).toISOString() } } } }] }) }); assert.equal((await fetch(RAIZ + '/codigos/BBBBBBBB')).status, 403, 'código caducado');
 // recuperar con la clave completa
 const E = await nuevo(); await con(E, s); await quieto(E); assert.equal((await n(E))[0], 902);
-await A.evaluate(() => { location.hash = 'coleccion'; }); await A.reload(); await A.waitForSelector('#tot'); await quieto(A); assert.equal((await n(A))[0], 902);
+await A.evaluate(() => { location.hash = 'coleccion'; }); await A.reload(); await A.waitForSelector('#tot'); await quieto(A); assert.equal((await n(A))[0], 902); for (const p of [A, E]) assert.deepEqual(await todo(p), { aj: { fuente: 'tcgplayer', cambio: 1.25 }, sel: 'tcgplayer', m: 4, v: [222, 444] });
 // versión nueva del catálogo: se descarga en segundo plano y entra en la siguiente apertura
 const vf = W + '/datos/version.json', o = fs.readFileSync(vf); bajadas = 0; fs.writeFileSync(vf, '{"v":"nueva"}'); await A.reload(); await A.waitForTimeout(800); assert.equal(bajadas, 3); await A.reload(); await A.waitForSelector('#tot'); assert.equal(await A.evaluate(() => VER), 'nueva'); assert.equal(await A.evaluate(async () => (await (await caches.open(CD)).keys()).length <= 6), true); fs.writeFileSync(vf, o);
 assert.deepEqual(errores, []); console.log('Sincronización correcta'); await nav.close(); srv.close();

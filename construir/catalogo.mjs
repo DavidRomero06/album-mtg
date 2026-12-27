@@ -33,8 +33,12 @@ function lineas(f) {
 }
 
 export const FORMATOS = ['standard', 'pioneer', 'modern', 'legacy', 'vintage', 'commander', 'pauper', 'brawl', 'historic', 'premodern', 'oldschool', 'timeless'];
+const FORMA = 3; // súbelo al cambiar los campos del catálogo, para que los dispositivos vuelvan a descargarlo
+const LEGAL = 5, RESTR = 6, BAN = 7; // posiciones en cada carta: un bit por formato
 const RAREZA = { common: 'c', uncommon: 'u', rare: 'r', mythic: 'm', special: 's', bonus: 'b' };
 const interno = () => { const m = new Map(), l = []; return { l, id: (v) => { let i = m.get(v); if (i === undefined) { i = l.length; l.push(v); m.set(v, i); } return i; } }; };
+
+const simbolo = (u) => (u || '').split('/').pop().split('.')[0]; // qué símbolo de edición lleva impreso
 
 function etiquetas(c) {
   const t = [...(c.promo_types || []), ...(c.frame_effects || [])];
@@ -48,13 +52,21 @@ function etiquetas(c) {
   return [...new Set(t)].sort().join(' ');
 }
 
+// Dos impresiones se parecen si comparten carta, dibujo, marco y borde. La app agrupa por esta clave para explicar cómo distinguirlas.
+function aspecto(c, clave) {
+  const dibujo = c.illustration_id || c.card_faces?.[0]?.illustration_id;
+  if (!dibujo || c.digital) return '';
+  return [clave, dibujo, c.frame, c.border_color, !!c.full_art, !!c.textless, !!c.oversized, (c.frame_effects || []).filter((x) => x !== 'legendary').sort(), c.flavor_name || ''].join('|');
+}
+const dibujoDe = (x) => x.split('|')[1];
+
 async function main() {
   const indice = leer(await bajar('https://api.scryfall.com/bulk-data', 'bulk.json'));
   const todo = indice.data.find((d) => d.type === 'all_cards');
   const setsJson = leer(await bajar('https://api.scryfall.com/sets', 'sets.json'));
   const fCartas = await bajar(todo.jsonl_download_uri || todo.download_uri, 'all-cards.json');
 
-  const sets = setsJson.data.map((s) => ({ c: s.code, n: s.name, d: s.released_at || '', t: s.set_type, g: s.digital ? 1 : 0, p: s.parent_set_code || '' }))
+  const sets = setsJson.data.map((s) => ({ c: s.code, n: s.name, d: s.released_at || '', t: s.set_type, g: s.digital ? 1 : 0, p: s.parent_set_code || '', i: simbolo(s.icon_svg_uri) }))
     .sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : a.c < b.c ? -1 : 1));
   const setIdx = new Map(sets.map((s, i) => [s.c, i]));
 
@@ -77,11 +89,12 @@ async function main() {
     let ci = cartaIdx.get(clave);
     if (ci === undefined) {
       ci = cartas.length; cartaIdx.set(clave, ci);
-      let leg = 0, res = 0;
-      FORMATOS.forEach((f, i) => { const v = c.legalities?.[f]; if (v === 'legal' || v === 'restricted') leg |= 1 << i; if (v === 'restricted') res |= 1 << i; });
-      cartas.push([c.name, c.type_line || caras.map((x) => x.type_line).filter(Boolean).join(' // '), (c.color_identity || []).join(''), c.cmc ?? caras[0]?.cmc ?? 0, c.mana_cost ?? caras.map((x) => x.mana_cost).filter(Boolean).join(' // '), leg, res]);
+      cartas.push([c.name, c.type_line || caras.map((x) => x.type_line).filter(Boolean).join(' // '), (c.color_identity || []).join(''), c.cmc ?? caras[0]?.cmc ?? 0, c.mana_cost ?? caras.map((x) => x.mana_cost).filter(Boolean).join(' // '), 0, 0, 0]);
     }
-    if (!setIdx.has(c.set)) { setIdx.set(c.set, sets.length); sets.push({ c: c.set, n: c.set_name, d: c.released_at, t: c.set_type, g: c.digital ? 1 : 0, p: '' }); }
+    // En Old School la legalidad depende de la impresión: la carta vale si vale alguna de ellas.
+    const ca = cartas[ci];
+    FORMATOS.forEach((f, i) => { const v = c.legalities?.[f], b = 1 << i; if (v === 'legal' || v === 'restricted') ca[LEGAL] |= b; if (v === 'restricted') ca[RESTR] |= b; if (v === 'banned') ca[BAN] |= b; });
+    if (!setIdx.has(c.set)) { setIdx.set(c.set, sets.length); sets.push({ c: c.set, n: c.set_name, d: c.released_at, t: c.set_type, g: c.digital ? 1 : 0, p: '', i: c.set }); }
     const impreso = c.printed_name || caras.map((x) => x.printed_name).filter(Boolean).join(' // ');
     const fin = (c.finishes || []).reduce((m, f) => m | ({ nonfoil: 1, foil: 2, etched: 4 }[f] || 0), 0) || 1;
     const img = c.image_status === 'missing' || c.image_status === 'placeholder' ? 0 : !c.image_uris && caras[1]?.image_uris ? 2 : 1;
@@ -92,7 +105,7 @@ async function main() {
     g.push({
       id: c.id, l: c.lang, ci, s: setIdx.get(c.set), n: c.collector_number, r: RAREZA[c.rarity] || 'c',
       a: artistas.id(c.artist || caras.map((x) => x.artist).filter(Boolean).join(' & ')), f: fin, t: etiq.id(etiquetas(c)), d: c.released_at,
-      g: c.digital ? 1 : 0, img, pn: nombres.id(impreso && impreso !== c.name ? impreso : ''),
+      x: aspecto(c, clave), g: c.digital ? 1 : 0, img, pn: nombres.id(impreso && impreso !== c.name ? impreso : ''),
       cm: [pc(p.eur), pc(p.eur_foil), pc(p.eur_etched)], tcg: [pc(p.usd), pc(p.usd_foil), pc(p.usd_etched)],
     });
     if (objetos % 100000 === 0) console.log(objetos, 'cartas leídas');
@@ -102,7 +115,16 @@ async function main() {
   const lista = [...grupos.values()].map((g) => { g.sort((a, b) => (b.l === 'en') - (a.l === 'en') || (a.l < b.l ? -1 : 1)); return g; })
     .sort((A, B) => A[0].s - B[0].s || num(A[0].n) - num(B[0].n) || (A[0].n < B[0].n ? -1 : 1));
 
-  const P = { c: [], s: [], n: [], r: '', a: [], t: [], d: [], g: '', o: [] };
+  // Las cartas de The List repiten otra impresión: comparten siempre grupo con la original.
+  for (const g of lista) {
+    if (sets[g[0].s].c !== 'plst') continue;
+    const [, s, n] = g[0].n.match(/^([^-]+)-(.+)$/) || [], o = s && grupos.get(s.toLowerCase() + '\u0000' + n);
+    if (o?.[0].x && g[0].x && dibujoDe(o[0].x) === dibujoDe(g[0].x)) g[0].x = o[0].x;
+  }
+  const veces = new Map(); for (const [b] of lista) if (b.x) veces.set(b.x, (veces.get(b.x) || 0) + 1);
+  const parecidas = interno(); parecidas.id('');
+
+  const P = { c: [], s: [], n: [], r: '', a: [], t: [], d: [], g: '', o: [], v: [] };
   const L = { l: [], f: '', i: '', n: [] };
   const idiomas = interno(), fechas = interno();
   const ids = Buffer.alloc(objetos * 16);
@@ -113,7 +135,7 @@ async function main() {
   let k = 0;
   lista.forEach((g, i) => {
     const b = g[0];
-    P.c.push(b.ci); P.s.push(b.s); P.n.push(b.n); P.r += b.r; P.a.push(b.a); P.t.push(b.t); P.d.push(fechas.id(b.d)); P.g += b.g; P.o.push(k);
+    P.c.push(b.ci); P.s.push(b.s); P.n.push(b.n); P.r += b.r; P.a.push(b.a); P.t.push(b.t); P.d.push(fechas.id(b.d)); P.g += b.g; P.o.push(k); P.v.push(parecidas.id(veces.get(b.x) > 1 ? b.x : ''));
     for (const x of g) {
       ids.write(x.id.replaceAll('-', ''), k * 16, 'hex'); deId.set(x.id, i);
       L.l.push(idiomas.id(x.l)); L.f += x.f; L.i += x.img; L.n.push(x.pn); k++;
@@ -146,12 +168,15 @@ async function main() {
     }
   } catch (e) { if (process.env.ESTRICTO) throw e; console.warn('AVISO: sin precios de MTGJSON:', e.message); }
 
+  // Si Scryfall cambiara la forma de dar las legalidades, mejor no publicar que dar por buenas todas las cartas.
+  const baneadas = FORMATOS.map((_, i) => cartas.filter((c) => c[BAN] & (1 << i)).length);
+  if (process.env.ESTRICTO) for (const f of ['modern', 'legacy', 'commander']) if (!baneadas[FORMATOS.indexOf(f)]) throw new Error('Sin cartas baneadas en ' + f);
   const catalogo = { v: 1, creado: todo.updated_at, objetos, formatos: FORMATOS, sets, cartas, artistas: artistas.l, etiq: etiq.l, nombres: nombres.l, idiomas: idiomas.l, fechas: fechas.l, P, L };
   const precios = { creado: todo.updated_at, fechaMj, fuentes: Object.keys(precio).map((c) => ({ c, n: FUENTES[c][0], m: FUENTES[c][1] })), p: precio };
   const gz = (n, d) => { const b = zlib.gzipSync(d, { level: 9 }); fs.writeFileSync(path.join(SALIDA, n), b); return b.length; };
   const tam = [gz('catalogo.json.gz', JSON.stringify(catalogo)), gz('precios.json.gz', JSON.stringify(precios)), gz('ids.bin.gz', ids)];
-  fs.writeFileSync(path.join(SALIDA, 'version.json'), JSON.stringify({ v: `${todo.updated_at}_${fechaMj}` }));
-  console.log(JSON.stringify({ objetos, impresiones: lista.length, cartas: cartas.length, ediciones: sets.length, idiomas: idiomas.l, bytes: tam,
+  fs.writeFileSync(path.join(SALIDA, 'version.json'), JSON.stringify({ v: `${todo.updated_at}_${fechaMj}_${FORMA}` }));
+  console.log(JSON.stringify({ objetos, impresiones: lista.length, cartas: cartas.length, ediciones: sets.length, idiomas: idiomas.l, bytes: tam, baneadas: Object.fromEntries(FORMATOS.map((f, i) => [f, baneadas[i]])),
     conPrecio: Object.fromEntries(Object.entries(precio).map(([f, t]) => [f, t[0].filter((_, i) => t[0][i] || t[1][i] || t[2][i]).length])) }, null, 1));
 }
 main().catch((e) => { console.error(e); process.exit(1); });
