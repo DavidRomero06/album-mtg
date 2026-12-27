@@ -3,6 +3,7 @@
 // Si en la carpeta ya hay all-cards.json, sets.json, precios.json(.gz), etc., no los vuelve a bajar.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import readline from 'node:readline';
 import { Readable } from 'node:stream';
@@ -12,6 +13,7 @@ const DESC = path.resolve(process.argv[2] || 'descargas');
 const SALIDA = path.resolve(process.argv[3] || 'web/datos');
 fs.mkdirSync(DESC, { recursive: true });
 fs.mkdirSync(SALIDA, { recursive: true });
+const ANADIDAS = process.env.ANADIDAS || 'cartas/anadidas.json';
 const CAB = { 'User-Agent': 'AlbumMTG/1.0', Accept: '*/*' };
 
 async function bajar(url, nombre) {
@@ -77,11 +79,7 @@ async function main() {
   const vistos = new Set();
   let objetos = 0;
 
-  for await (let l of lineas(fCartas)) {
-    l = l.trim();
-    if (l[0] !== '{') continue;
-    if (l.endsWith(',')) l = l.slice(0, -1);
-    const c = JSON.parse(l);
+  const incluir = (c) => {
     if (vistos.has(c.id)) throw new Error('Id repetido ' + c.id);
     vistos.add(c.id); objetos++;
     const caras = c.card_faces || [];
@@ -109,6 +107,20 @@ async function main() {
       cm: [pc(p.eur), pc(p.eur_foil), pc(p.eur_etched)], tcg: [pc(p.usd), pc(p.usd_foil), pc(p.usd_etched)],
     });
     if (objetos % 100000 === 0) console.log(objetos, 'cartas leídas');
+  };
+  for await (let l of lineas(fCartas)) {
+    l = l.trim();
+    if (l[0] !== '{') continue;
+    if (l.endsWith(',')) l = l.slice(0, -1);
+    incluir(JSON.parse(l));
+  }
+  // Cartas añadidas a mano, con los mismos campos que Scryfall. Si Scryfall ya trae esa edición, número e idioma, manda la suya.
+  const textoAnadidas = fs.readFileSync(ANADIDAS, 'utf8');
+  for (const c of JSON.parse(textoAnadidas)) {
+    for (const q of ['id', 'name', 'lang', 'set', 'set_name', 'collector_number', 'released_at', 'type_line', 'fuente']) if (!c[q]) throw new Error(`A una carta añadida le falta ${q}: ${JSON.stringify(c)}`);
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(c.id)) throw new Error('Identificador no válido: ' + c.id);
+    if (grupos.get(c.set + '\u0000' + c.collector_number)?.some((x) => x.l === c.lang)) { console.log('Scryfall ya incluye', c.name, c.set, c.collector_number); continue; }
+    incluir({ ...c, image_status: 'missing' });
   }
 
   const num = (s) => parseInt(s.replace(/^\D+/, ''), 10) || 0;
@@ -175,7 +187,7 @@ async function main() {
   const precios = { creado: todo.updated_at, fechaMj, fuentes: Object.keys(precio).map((c) => ({ c, n: FUENTES[c][0], m: FUENTES[c][1] })), p: precio };
   const gz = (n, d) => { const b = zlib.gzipSync(d, { level: 9 }); fs.writeFileSync(path.join(SALIDA, n), b); return b.length; };
   const tam = [gz('catalogo.json.gz', JSON.stringify(catalogo)), gz('precios.json.gz', JSON.stringify(precios)), gz('ids.bin.gz', ids)];
-  fs.writeFileSync(path.join(SALIDA, 'version.json'), JSON.stringify({ v: `${todo.updated_at}_${fechaMj}_${FORMA}` }));
+  fs.writeFileSync(path.join(SALIDA, 'version.json'), JSON.stringify({ v: `${todo.updated_at}_${fechaMj}_${FORMA}_${crypto.createHash('sha1').update(textoAnadidas).digest('hex').slice(0, 8)}` }));
   console.log(JSON.stringify({ objetos, impresiones: lista.length, cartas: cartas.length, ediciones: sets.length, idiomas: idiomas.l, bytes: tam, baneadas: Object.fromEntries(FORMATOS.map((f, i) => [f, baneadas[i]])),
     conPrecio: Object.fromEntries(Object.entries(precio).map(([f, t]) => [f, t[0].filter((_, i) => t[0][i] || t[1][i] || t[2][i]).length])) }, null, 1));
 }

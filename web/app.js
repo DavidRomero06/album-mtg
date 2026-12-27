@@ -16,7 +16,7 @@ const etq = (t) => ETIQ[t] || (t.startsWith('luces_') ? 'Luces ' + t.slice(6) : 
 const bd = new Promise((ok, mal) => { const r = indexedDB.open('album-mtg', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
 const leer = async (k) => { const b = await bd; return new Promise((ok, mal) => { const r = b.transaction('d').objectStore('d').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); }); };
 const escribir = async (k, v) => { const b = await bd; return new Promise((ok, mal) => { const t = b.transaction('d', 'readwrite'); t.objectStore('d').put(v, k); t.oncomplete = ok; t.onerror = t.onabort = () => mal(t.error); }); };
-let col = [], albumes = [], mazos = [], aj = { fuente: 'cardmarket', cambio: 1.1 }, vivos = {}, ajustes = [], precios = [];
+let col = [], albumes = [], mazos = [], peticiones = [], aj = { fuente: 'cardmarket', cambio: 1.1 }, vivos = {}, ajustes = [], precios = [];
 const guardar = (...ks) => { for (const k of ks) { if (k === 'aj') anotarAj(); if (k === 'vivos') anotarVivos(); const l = { aj: 'ajustes', vivos: 'precios' }[k] || k; if (listaDe[l]) { sellar(l); if (l !== k) ks = [...ks, l]; } } return Promise.all(ks.map((k) => escribir(k, { ...Object.fromEntries(LISTAS.map((c) => [c, listaDe[c]()])), aj, vivos }[k]))).catch((e) => avisar('No se ha podido guardar: ' + e.message)); };
 
 /* ---------- Catálogo ---------- */
@@ -76,7 +76,7 @@ const nomIdioma = (k) => IDIOMA[idioma(k)] || idioma(k);
 const impreso = (k) => K.nombres[K.L.n[k]];
 const mascara = (k) => +K.L.f[k];
 const acabados = (k) => [0, 1, 2].filter((j) => mascara(k) & (1 << j));
-function url(k, cara = 'front', t = 'normal') { if (K.L.i[k] === '0') k = K.P.o[impDeK(k)]; if (K.L.i[k] === '0') return ''; const id = idDe(k); return `https://cards.scryfall.io/${t}/${cara}/${id[0]}/${id[1]}/${id}.jpg`; }
+function url(k, cara = 'front', t = 'normal') { if (K.L.i[k] === '0') k = K.P.o[impDeK(k)]; if (K.L.i[k] === '0') return peticiones.find((p) => p.foto && respuestas.some((r) => r.p === p.u && r.id === idDe(k)))?.foto || ''; const id = idDe(k); return `https://cards.scryfall.io/${t}/${cara}/${id[0]}/${id[1]}/${id}.jpg`; }
 const foto = (k, t) => { const u = url(k, 'front', t), n = P(impDeK(k)).nombre; return `<i${u ? '' : ' style="display:grid"'}>${esc(n)}</i>` + (u ? `<img loading="lazy" src="${u}" alt="${esc(n)}" style="position:relative">` : ''); };
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') { const i = e.target.previousElementSibling; if (i) i.style.display = 'grid'; e.target.remove(); } }, true);
 
@@ -204,7 +204,7 @@ const TIPOS = [['creature', 'Criatura'], ['instant', 'Instantáneo'], ['sorcery'
 function vCatalogo() {
   const te = new Map(); K.etiq.forEach((e) => e.split(' ').forEach((t) => t && !t.startsWith('luces_') && te.set(t, etq(t))));
   const f = ff;
-  $('#vista').innerHTML = `<h1>Catálogo</h1><p class="nota">${K.nP.toLocaleString('es-ES')} impresiones distintas de ${K.cartas.length.toLocaleString('es-ES')} cartas, ${K.objetos.toLocaleString('es-ES')} contando cada idioma, en ${K.sets.length} ediciones.</p>${barraMazo()}
+  $('#vista').innerHTML = `<h1>Catálogo</h1><p class="nota">${K.nP.toLocaleString('es-ES')} impresiones distintas de ${K.cartas.length.toLocaleString('es-ES')} cartas, ${K.objetos.toLocaleString('es-ES')} contando cada idioma, en ${K.sets.length} ediciones. <a href="#faltan">¿No encuentras una carta? Súbela</a></p>${barraMazo()}
   <div class="filtros" id="ff"><input type="search" id="q" data-f="q" placeholder="Nombre en cualquier idioma" value="${esc(f.q)}"><button class="mf" data-a="filtros">Filtros</button><select data-f="set" aria-label="Edición">${opSets(f.set, 'Todas las ediciones')}</select><select data-f="idi" aria-label="Idioma">${ops(K.idiomas.map((x) => [x, IDIOMA[x] || x]), f.idi, 'Cualquier idioma')}</select><select data-f="fin" aria-label="Acabado">${ops(ACABADO.map((a, i) => [i, a]), f.fin, 'Cualquier acabado')}</select><select data-f="etq" aria-label="Versión">${ops([...te].sort((a, b) => a[1].localeCompare(b[1])), f.etq, 'Cualquier versión')}</select><select data-f="rar" aria-label="Rareza">${ops(Object.entries(RAREZA), f.rar, 'Cualquier rareza')}</select><select data-f="col" aria-label="Color">${ops([['W', 'Blanco'], ['U', 'Azul'], ['B', 'Negro'], ['R', 'Rojo'], ['G', 'Verde'], ['M', 'Multicolor'], ['X', 'Incoloro']], f.col, 'Cualquier color')}</select><select data-f="tipo" aria-label="Tipo">${ops(TIPOS, f.tipo, 'Cualquier tipo')}</select><input data-f="art" placeholder="Artista" aria-label="Artista" value="${esc(f.art)}"><select data-f="tengo" aria-label="En mi colección">${ops([['si', 'Las que tengo'], ['no', 'Las que me faltan']], f.tengo, 'Las tenga o no')}</select>
   <label class="chk"><input type="checkbox" data-f="todas"${f.todas ? ' checked' : ''}> Todas las versiones</label><label class="chk"><input type="checkbox" data-f="dig"${f.dig ? ' checked' : ''}> Incluir solo digitales</label><button data-a="limpiar">Quitar filtros</button><button data-a="album-busqueda">Guardar como álbum</button></div><p class="nota" id="cuenta"></p><div id="res"><div class="rej"></div></div>`;
   pintarCat();
@@ -427,8 +427,8 @@ const PROYECTO = 'album-mtg'; // identificador del proyecto de Firebase; no es s
 const DOCS = `projects/${PROYECTO}/databases/(default)/documents`, FS = 'https://firestore.googleapis.com/v1/' + DOCS;
 let quitados = {}, sinc = null, subido = {}, previo = {}, estadoS = '', tSinc, enCurso = false, otra = false;
 // Todo lo que se guarda pasa por aquí: para sincronizar algo nuevo basta con añadirlo a listaDe y ponDe.
-const listaDe = { col: () => col, albumes: () => albumes, mazos: () => mazos, ajustes: () => ajustes, precios: () => precios }, LISTAS = Object.keys(listaDe);
-const ponDe = { col: (v) => { col = v; }, albumes: (v) => { albumes = v; }, mazos: (v) => { mazos = v; }, ajustes: (v) => { ajustes = v; for (const e of v) aj[e.u.slice(3)] = e.v; }, precios: (v) => { precios = v; for (const e of v) Object.assign(vivos, masNuevos(vivos, e.v)); } };
+const listaDe = { col: () => col, albumes: () => albumes, mazos: () => mazos, peticiones: () => peticiones, ajustes: () => ajustes, precios: () => precios }, LISTAS = Object.keys(listaDe);
+const ponDe = { col: (v) => { col = v; }, albumes: (v) => { albumes = v; }, mazos: (v) => { mazos = v; }, peticiones: (v) => { peticiones = v; }, ajustes: (v) => { ajustes = v; for (const e of v) aj[e.u.slice(3)] = e.v; }, precios: (v) => { precios = v; for (const e of v) Object.assign(vivos, masNuevos(vivos, e.v)); } };
 // Ajustes: un elemento por opción. Precios al momento: 16 grupos según el identificador de la carta, para no gastar una escritura por carta.
 const AJ0 = { ...aj };
 function anotarAj() { for (const [n, v] of Object.entries(aj)) { const e = ajustes.find((x) => x.u === 'aj-' + n); if (e) e.v = v; else ajustes.push({ u: 'aj-' + n, v, m: v === AJ0[n] ? 1 : 2 }); } }
@@ -499,7 +499,7 @@ async function sincronizar() {
       d.precios = d.precios.map(juntarPrecios);
       for (const c of LISTAS) ponDe[c](c === 'ajustes' ? unir(d[c], listaDe[c](), quitados) : unir(listaDe[c](), d[c], quitados)); // a igual fecha, los ajustes de la nube mandan
       for (const c of LISTAS) for (const e of listaDe[c]()) delete quitados[e.u];
-      if (huella() !== antes) { enlazar(); LISTAS.forEach(recordar); await Promise.all([...LISTAS.map((c) => escribir(c, c === 'col' ? limpio() : listaDe[c]())), escribir('aj', aj), escribir('vivos', vivos), escribir('quitados', quitados)]); pintarFuente(); if (!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) repintar(); }
+      if (huella() !== antes) { enlazar(); LISTAS.forEach(recordar); await Promise.all([...LISTAS.map((c) => escribir(c, c === 'col' ? limpio() : listaDe[c]())), escribir('aj', aj), escribir('vivos', vivos), escribir('quitados', quitados)]); pintarFuente(); pintarNavAvisos(); if (!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) repintar(); }
       if (cambios.length) await escribir('subido', subido); yo.desde = hasta; if (sinc !== yo) return; await escribir('sinc', yo);
       const todo = pendientes(), p = todo.filter((x) => new Blob([x.d]).size < 9e5); grandes = todo.length - p.length; if (!p.length) break;
       try { await subirCambios(p); break; } catch (e) { if (e.estado !== 403 && e.estado !== 409 || n > 3) throw e; } // otro dispositivo acaba de cambiar lo mismo: se vuelve a leer y se une
@@ -545,15 +545,15 @@ async function importar(f) {
   try {
     const d = JSON.parse(await f.text()); if (d.app !== 'album-mtg' || !Array.isArray(d.col)) throw new Error('no es una copia de Álbum MTG');
     if (col.length && !(await preguntar('Cargar copia', `Se sustituirá lo que hay en este dispositivo (${col.length} entradas) por la copia (${d.col.length} entradas).`, null, 'Sustituir'))) return;
-    col = d.col; albumes = d.albumes || []; mazos = d.mazos || []; aj = { ...aj, ...d.aj }; enlazar(); await guardarCol(); await guardar('albumes', 'mazos', 'aj'); pintarFuente(); avisar('Copia cargada.'); ir();
+    col = d.col; albumes = d.albumes || []; mazos = d.mazos || []; peticiones = d.peticiones || []; aj = { ...aj, ...d.aj }; enlazar(); await guardarCol(); await guardar('albumes', 'mazos', 'peticiones', 'aj'); pintarFuente(); avisar('Copia cargada.'); ir();
   } catch (e) { avisar('No se ha podido cargar: ' + e.message); }
 }
 function preguntar(t, x, v, ok = 'Aceptar') { return new Promise((res) => { abrir(`<h1>${esc(t)}</h1>${x ? `<p>${esc(x)}</p>` : ''}<form id="fp">${v !== null ? `<input name="v" aria-label="${esc(t)}" value="${esc(v)}" required style="width:100%">` : ''}<div class="acc"><button class="p">${esc(ok)}</button><button type="button" data-a="cerrar">Cancelar</button></div></form>`); const d = $('#ficha'); let r = false; $('#fp').onsubmit = (e) => { e.preventDefault(); e.stopPropagation(); r = v !== null ? $('#fp').v.value.trim() : true; d.close(); }; d.addEventListener('close', () => res(r), { once: true }); }); }
 
 /* ---------- Navegación y eventos ---------- */
 const ruta = () => { const [a, ...b] = (location.hash.slice(1) || 'coleccion').split('-'); return [a, b.join('-')]; };
-function ir() { const [r, u] = ruta(); if (r !== 'catalogo') paraMazo = ''; document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + r)); obs?.disconnect(); ({ coleccion: vColeccion, catalogo: vCatalogo, albumes: vAlbumes, mazos: vMazos, ajustes: vAjustes }[r] || vColeccion)(u); }
-const repintar = () => { const y = scrollY; if (ruta()[0] === 'catalogo') pintarCat(); else ir(); scrollTo(0, y); };
+function ir() { const [r, u] = ruta(); if (r !== 'catalogo') paraMazo = ''; document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + r)); obs?.disconnect(); ({ coleccion: vColeccion, catalogo: vCatalogo, albumes: vAlbumes, mazos: vMazos, faltan: vFaltan, avisos: vAvisos, ajustes: vAjustes }[r] || vColeccion)(u); }
+const repintar = () => { if ($('#fpet')?.nombre.value) return; const y = scrollY; if (ruta()[0] === 'catalogo') pintarCat(); else ir(); scrollTo(0, y); };
 const pintarFuente = () => { $('#fuente').innerHTML = ops(PR.fuentes.map((f) => [f.c, `${f.n} (${f.m === 'EUR' ? '€' : '$'})`]), fuente().c); };
 let espera; const luego = (f) => { clearTimeout(espera); espera = setTimeout(f, 220); };
 
@@ -574,7 +574,7 @@ const ACC = {
   'soltar-mazo': () => { paraMazo = ''; vCatalogo(); }, 'ver-baneadas': () => verBaneadas(mazoAct()),
   pegar: () => abrir('<h1>Pegar una lista</h1><p>Una carta por línea, por ejemplo «4 Lightning Bolt» o «1 Sol Ring (C21) 263». Se admiten los apartados Commander, Deck y Sideboard.</p><form id="fl"><textarea name="t" aria-label="Lista" required></textarea><div class="acc"><button class="p">Añadir al mazo</button></div></form>'),
   copiar: async () => { const t = listaTexto(mazoAct()); try { await navigator.clipboard.writeText(t); avisar('Lista copiada.'); } catch { abrir(`<h1>Lista del mazo</h1><textarea readonly>${esc(t)}</textarea>`); } },
-  exportar: () => bajar(`album-mtg-${hoy()}.json`, JSON.stringify({ app: 'album-mtg', v: 1, fecha: new Date().toISOString(), col: limpio(), albumes, mazos, aj }), 'application/json'),
+  exportar: () => bajar(`album-mtg-${hoy()}.json`, JSON.stringify({ app: 'album-mtg', v: 1, fecha: new Date().toISOString(), col: limpio(), albumes, mazos, peticiones, aj }), 'application/json'),
   importar: () => $('#arch').click(),
   csv: () => { const q = (v) => { v = String(v ?? ''); if (/^[=+@\-\t]/.test(v)) v = "'" + v; return `"${v.replaceAll('"', '""')}"`; }; bajar(`coleccion-${hoy()}.csv`, '\ufeff' + [['Cantidad', 'Nombre', 'Edición', 'Número', 'Idioma', 'Acabado', 'Estado', 'Firmada', 'Firmante', 'Alterada', 'Prueba de artista', 'Error', 'Serie', 'Gradeo', 'Notas', `Precio ${fuente().n} (${fuente().m})`, 'Scryfall ID'], ...col.map((e) => [e.n, e.nombre, e.set, e.num, e.idi, ACABADO[e.fin], e.est, e.firma ? 'sí' : '', e.firmante, e.alter ? 'sí' : '', e.prueba ? 'sí' : '', e.error, e.serie, e.grad, e.notas, valor(e) / 100, e.id])].map((l) => l.map(q).join(',')).join('\r\n'), 'text/csv'); },
 };
@@ -609,8 +609,8 @@ document.addEventListener('submit', async (ev) => {
 addEventListener('hashchange', () => { if ($('#ficha').open) $('#ficha').close(); ir(); scrollTo(0, 0); });
 (async () => {
   try {
-    await cargar(); col = (await leer('col')) || []; albumes = (await leer('albumes')) || []; mazos = (await leer('mazos')) || []; aj = { ...aj, ...(await leer('aj')) }; vivos = (await leer('vivos')) || {};
+    await cargar(); col = (await leer('col')) || []; albumes = (await leer('albumes')) || []; mazos = (await leer('mazos')) || []; peticiones = (await leer('peticiones')) || []; aj = { ...aj, ...(await leer('aj')) }; vivos = (await leer('vivos')) || {};
     ajustes = (await leer('ajustes')) || []; precios = (await leer('precios')) || []; anotarAj(); if (!precios.length) anotarVivos(); quitados = (await leer('quitados')) || {}; subido = (await leer('subido')) || {}; sinc = (await leer('sinc')) || null; if (!sinc?.s || !PROYECTO) sinc = null; /* las conexiones antiguas eran con GitHub */ else if (sinc.listas !== LISTAS.join()) Object.assign(sinc, { desde: INICIO, listas: LISTAS.join() }); /* lista nueva: se relee todo */ for (const c of LISTAS) for (const e of listaDe[c]()) e.m ||= e.t || 1; LISTAS.forEach(recordar);
-    enlazar(); pintarFuente(); ir(); sincronizar(); document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); else if (tSinc) sincronizar(); }); addEventListener('online', () => sincronizar()); setInterval(() => { if (!document.hidden) sincronizar(); }, 30000); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+    enlazar(); pintarFuente(); ir(); cargarAvisos(); sincronizar(); document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); else if (tSinc) sincronizar(); }); addEventListener('online', () => sincronizar()); setInterval(() => { if (!document.hidden) sincronizar(); }, 30000); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
   } catch (e) { console.error(e); $('#vista').innerHTML = `<p class="vacio">No se ha podido abrir el catálogo: ${esc(e.message)}</p>`; }
 })();
