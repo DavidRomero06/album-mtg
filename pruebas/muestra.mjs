@@ -10,6 +10,7 @@ c('Rayo de Prueba', 'bbb', '2a', { langs: { ja: '試験' }, prices: {} });
 c('Cara // Cruz', 'aaa', '2', { image_uris: undefined, mana_cost: undefined, type_line: 'Creature // Land', cmc: 3, card_faces: [{ name: 'Cara', mana_cost: '{2}{G}', image_uris: {} }, { name: 'Cruz', mana_cost: '', image_uris: {} }] });
 c('Reversible', 'bbb', '3', { oracle_id: undefined, type_line: undefined, cmc: undefined, card_faces: [{ oracle_id: id('Reversible'), type_line: 'Artifact', cmc: 2, image_uris: {} }, { oracle_id: id('Reversible'), type_line: 'Artifact', cmc: 2, image_uris: {} }], image_uris: undefined });
 c('Solo Digital', 'ddd', '1', { digital: true });
+c('Prohibida', 'bbb', '4', { legalities: { ...leg, commander: 'banned', vintage: 'banned' } });
 for (let i = 3; i <= 30; i++) c('Carta ' + i, 'aaa', String(i));
 const w = (n, v) => fs.writeFileSync(`${d}/${n}`, v);
 w('all-cards.json', '[\n' + o.map((x) => JSON.stringify(x)).join(',\n') + '\n]');
