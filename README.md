@@ -1,10 +1,12 @@
 # Álbum MTG
 
-Colección, álbumes, mazos y precios de Magic: The Gathering. Página estática; la colección se guarda en el navegador de cada dispositivo y, si se activa en Ajustes, se sincroniza con un repositorio privado de GitHub.
+Colección, álbumes, mazos y precios de Magic: The Gathering. Página estática; la colección se guarda en el navegador de cada dispositivo y, si se activa en Ajustes, se sincroniza a través de Firestore (Firebase, plan gratuito).
 
 - `node construir/catalogo.mjs`: descarga el catálogo de Scryfall y los precios de MTGJSON en `web/datos/`.
 - `node construir/verificar.mjs`: comprueba que no falta ninguna carta respecto al recuento oficial por edición y a MTGJSON.
 - `node construir/empaquetar.mjs`: crea un solo `album-mtg.html` que se abre con doble clic.
 - `.github/workflows/publicar.yml`: rehace el catálogo cada día y publica `web/` en GitHub Pages.
-- Prueba de sincronización: `node pruebas/sinc.mjs CARPETA` (una copia de `web/` con datos ficticios).
+- `firestore.rules`: reglas de acceso. No se publican solas: al cambiarlas hay que pegarlas en la consola de Firebase, en Firestore > Reglas.
+- Si se pierden todos los dispositivos conectados: en la consola de Firebase, copiar el campo `s` del documento `meta/clave` y pegarlo en Ajustes, donde se escribe el código.
+- Prueba de sincronización: `node pruebas/sinc.mjs CARPETA` (una copia de `web/` con datos ficticios), con el emulador de Firestore en marcha (`npx firebase-tools emulators:start --only firestore --project demo-album`, Java 25).
 - Pruebas: `node pruebas/muestra.mjs D && node construir/catalogo.mjs D datos && node construir/empaquetar.mjs a.html datos && node pruebas/app.mjs a.html` (requiere Playwright).
