@@ -47,7 +47,7 @@ function vFaltan() {
   ${l.length ? `<h2>Cartas enviadas</h2><div class="pets">${l.map((p) => { const x = resultado(p); return `<article class="pet">${fotoP(p)}<div><b>${esc(p.nombre)}</b><small>${esc(datosP(p))}</small><small>Enviada el ${fechaC(p.t)}</small><span class="tag">${x ? MOTIVO[x.r][0] : 'Pendiente de revisar'}</span><div>${x?.k !== undefined ? `<button class="lk" data-ver="${x.k}">Ver la carta</button>` : `<button class="lk" data-a="completar-pet" data-u="${p.u}">Completar datos</button>`}<button class="lk" data-a="borrar-pet" data-u="${p.u}">Quitar</button></div></div></article>`; }).join('')}</div>` : ''}`;
 }
 // Antes de enviar, enseña las cartas del catálogo con ese nombre: muchas veces la carta sí está.
-function parecidas(f) {
+function sugerir(f) {
   const n = f.nombre.value.trim(), e = $('#parecidas'); if (!e) return; if (norm(n).length < 3) { e.innerHTML = ''; return; }
   const i = buscarImp(f.set.value, f.num.value.trim()), l = i !== undefined && mismoNombre(i, norm(n)) ? [K.P.o[i]] : buscar({ ...vacioF(), q: n, set: f.set.value, dig: '1' }).slice(0, 6);
   e.innerHTML = l.length ? `<h2>¿Es alguna de estas?</h2><p class="nota">Abre una para ver todas sus versiones. Si la tuya está, no hace falta enviarla.</p><div class="rej">${l.map((k) => { const v = impDe[K.P.c[impDeK(k)]].length; return celda(k, { sub: `${v} ${v === 1 ? 'versión' : 'versiones'}` }).replace('<button', '<button type="button"'); }).join('')}</div>` : '';
@@ -66,7 +66,7 @@ Object.assign(ACC, {
   'completar-pet': (b) => { const p = peticiones.find((x) => x.u === b.dataset.u); abrir(`<h1>Completar datos</h1><form id="fpetc" data-u="${p.u}">${camposP(p)}<div class="acc"><button class="p">Guardar y volver a buscar</button></div></form>`); },
   'borrar-pet': async (b) => { const p = peticiones.find((x) => x.u === b.dataset.u); if (await preguntar('Quitar petición', `Se dejará de buscar «${p.nombre}».`, null, 'Quitar')) { peticiones = peticiones.filter((x) => x !== p); await guardar('peticiones'); pintarNavAvisos(); ir(); } },
 });
-let tPar; for (const ev of ['input', 'change']) document.addEventListener(ev, (e) => { const f = e.target.form; if (f?.id === 'fpet' && ['nombre', 'set', 'num'].includes(e.target.name)) { clearTimeout(tPar); tPar = setTimeout(() => f.isConnected && parecidas(f), 300); } });
+let tPar; for (const ev of ['input', 'change']) document.addEventListener(ev, (e) => { const f = e.target.form; if (f?.id === 'fpet' && ['nombre', 'set', 'num'].includes(e.target.name)) { clearTimeout(tPar); tPar = setTimeout(() => f.isConnected && sugerir(f), 300); } });
 document.addEventListener('submit', async (ev) => {
   const f = ev.target; if (f.id !== 'fpet' && f.id !== 'fpetc') return; ev.preventDefault();
   const b = $('button.p', f); b.disabled = true;
