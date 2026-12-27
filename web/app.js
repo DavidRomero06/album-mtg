@@ -227,6 +227,69 @@ function leerForm(f) {
 }
 const refDe = (k) => { const p = P(impDeK(k)); return { id: idDe(k), k, i: p.i, set: p.s.c, num: p.num, idi: idioma(k), nombre: p.nombre }; };
 function abrir(h) { const d = $('#ficha'); d.innerHTML = `<button class="cerrar" data-a="cerrar" aria-label="Cerrar">✕</button>` + h; if (!d.open) d.showModal(); d.scrollTop = 0; }
+/* ---------- Versiones casi iguales ---------- */
+// Agrupa impresiones con la misma carta, dibujo, marco y borde (K.P.v) y dice en qué fijarse para distinguirlas.
+// Cada pista lleva la zona de la carta donde se ve: esq (esquina inferior izquierda), dib (parte baja del dibujo y símbolo de edición) pie (borde inferior) o luz (números de las atracciones).
+const ZONA = { dib: ['Dibujo y símbolo de edición', 0, 42, 100, 20], esq: ['Esquina inferior izquierda', 0, 88, 40, 12], pie: ['Borde inferior', 0, 87, 100, 13], luz: ['Luces de la atracción', 55, 62, 45, 28] };
+const SIN_SIMBOLO = new Set(['lea', 'leb', '2ed', '3ed', '4ed', '5ed', 'ced', 'cei', 'psum']);
+const PISTA_ED = {
+  plst: ['esq', 'Tiene un pequeño símbolo de Planeswalker en la esquina inferior izquierda.'], ulst: ['esq', 'Tiene un pequeño símbolo de Planeswalker en la esquina inferior izquierda.'], cmb1: ['esq', 'Tiene un pequeño símbolo de Planeswalker en la esquina inferior izquierda.'], cmb2: ['esq', 'No tiene símbolo de Planeswalker en la esquina inferior izquierda.'],
+  lea: ['pie', 'Esquinas mucho más redondeadas que las de cualquier otra edición.'], leb: ['pie', 'Esquinas redondeadas normales, como las de una carta actual.'],
+  ced: ['pie', 'Esquinas cuadradas. El reverso tiene el borde dorado y pone «Collectors’ Edition».'], cei: ['pie', 'Esquinas cuadradas. El reverso tiene el borde dorado y pone «International Edition».'],
+  '2ed': ['pie', 'No lleva año. El marco tiene un bisel alrededor y el nombre casi toca su borde izquierdo.'], '3ed': ['pie', 'En inglés no lleva año. Colores más claros y una sola línea negra alrededor del marco.'],
+  sum: ['pie', 'Pone 1994 junto al nombre del ilustrador y los colores son más intensos.'], '4ed': ['pie', 'Tiene una segunda línea pequeña abajo que empieza por «© 1995».'],
+};
+const PISTA_ETQ = [['datestamped', 'dib', 'Lleva la fecha o el año estampado sobre el dibujo.'], ['promopack', 'dib', 'Lleva un símbolo de Planeswalker estampado sobre el dibujo, abajo a la derecha.'], ['serialized', 'dib', 'Lleva impreso su número de serie, por ejemplo 001/500.'], ['variation', 'pie', 'Variante de imprenta: tiene una pequeña diferencia en el texto o en el dibujo.']];
+const edDe = (i) => K.sets[K.P.s[i]], etqDe = (i) => K.etiq[K.P.t[i]].split(' '), acabDe = (i) => [0, 1, 2].filter((j) => ks(i).some((k) => mascara(k) & (1 << j))), idiDe = (i) => [...new Set(ks(i).map(idioma))];
+function simboloDe(i) { // símbolo de edición impreso; null si puede ser cualquiera
+  const s = edDe(i); if (s.c === 'ulst') return null; if (/^cmb[12]$/.test(s.c)) return 'cmb';
+  const o = s.c === 'plst' ? K.sets[K.setDe.get(K.P.n[i].split('-')[0].toLowerCase())] || s : s; return SIN_SIMBOLO.has(o.i) ? '' : o.i;
+}
+const numImpreso = (i) => (K.fechas[K.P.d[i]] < '1998-06-15' || edDe(i).t === 'memorabilia' ? '' : K.P.n[i].replace(/^.*-(?=\d)|^\D+/, '').replace(/\D+$/, ''));
+function parecidas(i) {
+  const v = K.P.v?.[i]; if (!v) return { casi: [], otras: [] };
+  const s = simboloDe(i), g = impDe[K.P.c[i]].filter((x) => x !== i && K.P.v[x] === v), igual = (x) => { const y = simboloDe(x); return y === s || y === null || s === null; };
+  return { casi: g.filter(igual), otras: g.filter((x) => !igual(x)) };
+}
+function pistas(i, g) { // qué tiene la impresión i que no tengan todas las de g
+  const r = [], s = edDe(i).c, e = etqDe(i), a = acabDe(i), dif = (f) => g.some((x) => f(x) !== f(i)), ed = PISTA_ED[s];
+  if (ed && dif((x) => edDe(x).c)) r.push(ed);
+  for (const [t, z, x] of PISTA_ETQ) if (e.includes(t) && (t !== 'promopack' || e.includes('stamped')) && dif((y) => etqDe(y).includes(t))) r.push([z, x]);
+  const marca = (y) => /^(plst|ulst|cmb1)$/.test(edDe(y).c), sello = (y) => etqDe(y).some((t) => t === 'datestamped' || t === 'stamped');
+  if (!marca(i) && s !== 'cmb2' && g.some(marca)) r.push(['esq', 'No tiene ningún símbolo de Planeswalker en la esquina inferior izquierda.']);
+  if (!sello(i) && !e.includes('serialized') && g.some((y) => sello(y) && !/^a/.test(edDe(y).c))) r.push(['dib', 'No lleva nada estampado sobre el dibujo.']);
+  if (e.includes('stamped') && !e.includes('promopack') && dif((y) => etqDe(y).includes('stamped'))) r.push(['pie', 'Lleva la firma del artista estampada en dorado.']);
+  const luces = (y) => etqDe(y).find((t) => t.startsWith('luces_'))?.slice(6) || '', jug = (y) => (/^(ptc|wc\d\d)$/.test(edDe(y).c) ? K.P.n[y].match(/^\D*/)[0].toUpperCase() : ''), sb = (y) => !!jug(y) && /sb$/.test(K.P.n[y]);
+  if (luces(i) && dif(luces)) r.push(['luz', `Tiene encendidos los números ${luces(i).replaceAll('-', ', ')}.`]);
+  if (jug(i) && dif(jug)) r.push(['dib', `Lleva la firma dorada del jugador ${jug(i)}, según las iniciales del catálogo.`]);
+  if (dif(sb)) r.push(['pie', sb(i) ? 'Lleva un sello «SB» abajo a la derecha: es del banquillo.' : 'No lleva el sello «SB» abajo a la derecha.']);
+  const n = numImpreso(i); if (n && dif(numImpreso)) r.push(['pie', `Lleva impreso el número ${n}.`]);
+  const foil = e.find((t) => /foil$|^(textured|gilded|neonink|oilslick|doublerainbow|silverscroll|stepandcompleat|invisibleink)$/.test(t));
+  if (dif((x) => acabDe(x).join())) r.push(['', a.length > 1 ? `Existe en ${a.map((j) => ACABADO[j].toLowerCase()).join(' y ')}.` : a[0] ? `Solo existe en ${foil ? 'foil, con acabado ' + etq(foil) : ACABADO[a[0]].toLowerCase()}.` : 'No existe en foil.']);
+  else if (foil && dif((x) => etqDe(x).includes(foil))) r.push(['', `Acabado ${etq(foil)}.`]);
+  const l = idiDe(i); if (g.some((x) => !idiDe(x).some((y) => l.includes(y)))) r.push(['', `Solo existe en ${l.map((x) => (IDIOMA[x] || x).toLowerCase()).join(', ')}.`]);
+  return r;
+}
+const recorte = (k, z) => { const [n, x, y, w, h] = ZONA[z], u = url(k, 'front', 'large'); return u ? `<span class="zona" style="aspect-ratio:${w * 63}/${h * 88}"><i style="display:none">Sin imagen</i><img loading="lazy" src="${u}" alt="${n} de ${esc(edDe(impDeK(k)).n)}" style="width:${1e4 / w}%;left:${(-x / w) * 100}%;top:${(-y / h) * 100}%"></span>` : ''; };
+// `u` es la copia que se está editando: en ese caso el botón cambia la versión de la copia en vez de abrir otra ficha.
+function bloqueParecidas(k, u) {
+  const i = impDeK(k), { casi, otras } = parecidas(i); if (!casi.length && !otras.length) return '';
+  const boton = (x) => u ? `<button data-a="cambiar-version" data-u="${u}" data-k="${K.P.o[x]}">Mi carta es esta</button>` : `<button data-ver="${K.P.o[x]}">Mi carta es esta</button>`;
+  const tarjeta = (g, zonas) => (x) => { const p = P(x), t = pistas(x, g.filter((y) => y !== x)); return `<div class="ver${x === i ? ' esta' : ''}"><b>${esc(p.s.n)}</b><small>${esc(p.s.c.toUpperCase())} ${esc(p.num)} · ${p.fecha.slice(0, 4)} · ${dinero(minimo(x))}</small>${zonas.map((z) => recorte(x === i ? k : K.P.o[x], z)).join('')}<ul>${t.map(([, q]) => `<li>${esc(q)}</li>`).join('') || '<li>Sin ninguna de las marcas de las otras.</li>'}</ul>${x === i ? '<span class="chk">La que estás viendo</span>' : boton(x)}</div>`; };
+  let h = '';
+  if (casi.length) {
+    const g = [i, ...casi], claves = g.map((x) => pistas(x, g.filter((y) => y !== x))), z = Object.keys(ZONA).filter((q) => claves.some((t) => t.some((y) => y[0] === q))), dudas = new Set(claves.map((t) => t.map((y) => y[1]).join())).size < g.length;
+    h += `<h2>${casi.length === 1 ? 'Hay otra versión casi igual' : `Hay otras ${casi.length} versiones casi iguales`}</h2><p class="nota">Tienen el mismo dibujo y el mismo símbolo de edición. Compara tu carta con estos detalles.${dudas ? ' Algunas no tienen ninguna marca conocida que las diferencie; en ese caso guíate por el producto del que salió.' : ''}</p><div class="versiones">${g.slice(0, 24).map(tarjeta(g, z.length ? z : ['dib', 'pie'])).join('')}</div>`;
+  }
+  if (otras.length) h += `<details><summary>${otras.length === 1 ? 'Otra versión lleva' : `Otras ${otras.length} versiones llevan`} este dibujo con distinto símbolo de edición</summary><p class="nota">Mira el símbolo que hay a la derecha, justo debajo del dibujo. Las ediciones más antiguas no llevan ninguno.</p><div class="versiones">${[i, ...otras].map((x) => { const p = P(x); return `<div class="ver${x === i ? ' esta' : ''}"><b>${esc(p.s.n)}</b><small>${esc(p.s.c.toUpperCase())} ${esc(p.num)} · ${p.fecha.slice(0, 4)}</small>${recorte(x === i ? k : K.P.o[x], 'dib')}${x === i ? '<span class="chk">La que estás viendo</span>' : boton(x)}</div>`; }).join('')}</div></details>`;
+  return h;
+}
+async function cambiarVersion(b) {
+  const e = col.find((x) => x.u === b.dataset.u), i = impDeK(+b.dataset.k), op = ks(i), k = op.find((x) => idioma(x) === e.idi) ?? op[0];
+  Object.assign(e, refDe(k)); if (!acabados(k).includes(e.fin)) e.fin = acabados(k)[0];
+  await guardarCol(); repintar(); editar(e.u); avisar(`Versión cambiada a ${P(i).s.n}. Revisa el idioma y el acabado.`);
+}
+
 let kVer;
 function ficha(k) {
   kVer = k; const i = impDeK(k), p = P(i), c = p.c, otras = impDe[K.P.c[i]], mias = col.filter((e) => e.i === i), ac = [0, 1, 2].filter((j) => ks(i).some((x) => mascara(x) & (1 << j)));
@@ -235,6 +298,7 @@ function ficha(k) {
   <div>${p.etiq.split(' ').filter(Boolean).map((t) => `<span class="tag">${esc(etq(t))}</span>`).join('')}${p.digital ? '<span class="tag">Solo digital</span>' : ''}${baneadaEn(c).length ? `<span class="tag ban">Baneada en ${baneadaEn(c).map((f) => FORMATO[f]).join(', ')}</span>` : ''}</div>
   <div class="scroll"><table><thead><tr><th>Página</th>${ac.map((j) => `<th class="n">${ACABADO[j]}</th>`).join('')}</tr></thead><tbody>${PR.fuentes.map((f) => `<tr${f.c === fuente().c ? ' style="font-weight:700"' : ''}><td>${esc(f.n)}</td>${ac.map((j) => `<td class="n">${dinero(precioDe(i, j, f.c), f.m)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
   ${mias.length ? `<h2>Tus copias</h2>${mias.map((e) => `<div><button class="lk" data-editar="${e.u}">×${e.n} ${esc(extras(e))}</button></div>`).join('')}` : ''}
+  ${bloqueParecidas(k)}
   <h2>Añadir a tu colección</h2><form id="fa">${campos({ fin: acabados(k)[0] }, k)}<div class="acc"><button class="p">Añadir a la colección</button></div></form>
   <div class="acc"><select id="adest" aria-label="Álbum o mazo">${ops([...albumes.filter((a) => a.tipo === 'libre').map((a) => ['a' + a.u, 'Álbum: ' + a.n]), ...mazos.flatMap((m) => [['m' + m.u, 'Mazo: ' + m.n], ['s' + m.u, `Banquillo: ${m.n}`]])], destino, 'Elige un álbum o mazo')}</select><button data-a="a-destino">Añadir</button></div></div></div>
   <h2>${otras.length} ${otras.length === 1 ? 'versión' : 'versiones'} de esta carta</h2><div class="rej" id="otras"></div>`);
@@ -243,7 +307,7 @@ function ficha(k) {
 function editar(u) {
   const e = col.find((x) => x.u === u); if (!e) return;
   abrir(`<div class="dos"><div class="iz"><span class="im">${e.k !== undefined ? foto(e.k) : `<i>${esc(e.nombre)}</i>${e.foto ? `<img src="${esc(e.foto)}" alt="" style="position:relative">` : ''}`}</span></div><div><h1>${esc(nombreE(e))}</h1><p>${e.k !== undefined ? `${esc(P(e.i).s.n)} nº ${esc(e.num)} <button class="lk" data-ver="${e.k}">Ver la carta y sus versiones</button>` : 'Carta fuera de catálogo'}</p><p><strong>${dinero(valor(e))}</strong> por unidad</p>
-  <form id="fe" data-u="${e.u}">${e.k !== undefined ? campos(e, e.k) : `<div class="form">${propios(e)}${comunes(e)}</div>`}<div class="acc"><button class="p">Guardar</button>${e.n > 1 ? `<button type="button" data-a="separar" data-u="${e.u}">Separar una copia</button>` : ''}<button type="button" data-a="borrar-copia" data-u="${e.u}">Quitar de la colección</button></div></form></div></div>`);
+  <form id="fe" data-u="${e.u}">${e.k !== undefined ? campos(e, e.k) : `<div class="form">${propios(e)}${comunes(e)}</div>`}<div class="acc"><button class="p">Guardar</button>${e.n > 1 ? `<button type="button" data-a="separar" data-u="${e.u}">Separar una copia</button>` : ''}<button type="button" data-a="borrar-copia" data-u="${e.u}">Quitar de la colección</button></div></form>${e.k !== undefined ? bloqueParecidas(e.k, e.u) : ''}</div></div>`);
 }
 const propios = (e) => `<label class="ancho">Nombre<input name="nombre" required value="${esc(e.nombre)}"></label><label>Acabado<select name="fin">${ops(ACABADO.map((a, i) => [i, a]), e.fin || 0)}</select></label><label>Foto<input name="foto" type="file" accept="image/*"></label>`;
 const manual = () => abrir(`<h1>Carta fuera de catálogo</h1><p>Para lo que ninguna base de datos recoge: errores únicos, cartas de prueba, alteraciones, promociones sin registrar.</p><form id="fm"><div class="form">${propios({})}${comunes({})}</div><div class="acc"><button class="p">Añadir a la colección</button></div></form>`);
@@ -439,7 +503,7 @@ const pintarFuente = () => { $('#fuente').innerHTML = ops(PR.fuentes.map((f) => 
 let espera; const luego = (f) => { clearTimeout(espera); espera = setTimeout(f, 220); };
 
 const ACC = {
-  filtros: () => $('#ff').classList.toggle('ab'), cerrar: () => $('#ficha').close(), refrescar, manual, limpiar: () => { ff = vacioF(); vCatalogo(); },
+  filtros: () => $('#ff').classList.toggle('ab'), cerrar: () => $('#ficha').close(), refrescar, manual, 'cambiar-version': cambiarVersion, limpiar: () => { ff = vacioF(); vCatalogo(); },
   'album-busqueda': async () => { const n = await preguntar('Guardar como álbum', 'El álbum tendrá un hueco por cada resultado de esta búsqueda y se actualizará con las cartas nuevas.', ff.q || 'Mi álbum'); if (!n) return; const a = { u: nuevoId(), n, tipo: 'busqueda', f: { ...ff } }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; },
   'a-destino': async () => { const v = $('#adest').value; if (!v) return avisar('Elige un álbum o un mazo.'); destino = v; const u = v.slice(1); if (v[0] === 'a') { const a = albumes.find((x) => x.u === u); if (a.ids.includes(idDe(kVer))) return avisar('Ya está en ese álbum.'); a.ids.push(idDe(kVer)); await guardar('albumes'); avisar('Añadida a ' + a.n); } else { const m = mazos.find((x) => x.u === u); const s = sumar(m, kVer, 1, v[0]); if (!s.p) return avisar(s.no + '.'); await guardar('mazos'); const q = P(impDeK(s.k)); avisar(`Añadida a ${m.n}${q.i !== impDeK(kVer) ? ` con la versión que tienes: ${q.s.n} nº ${q.num}` : ''}.`); } repintar(); },
   sincronizar, 'copiar-clave': async () => { try { await navigator.clipboard.writeText(sinc.clave); avisar('Clave copiada. Pégala en Ajustes del otro dispositivo.'); } catch { avisar('Este navegador no deja copiar.'); } },
