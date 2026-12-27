@@ -16,6 +16,9 @@ jobs:
       - run: node construir/catalogo.mjs
         env: { ESTRICTO: '1' }
       - run: node construir/verificar.mjs
+      - name: Huellas para el escáner
+        run: npm install --no-save --ignore-scripts jpeg-js@0.4.4 && node construir/huellas.mjs
+        continue-on-error: true # si falla, la app se publica igual y el escáner sigue con lo ya descargado
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }
       - id: d
