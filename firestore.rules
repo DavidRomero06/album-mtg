@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    // La clave la crea el primer dispositivo. Nadie puede leerla, cambiarla ni borrarla desde fuera.
+    function clave() { return get(/databases/$(db)/documents/meta/clave).data.s; }
+    match /meta/clave {
+      allow create: if request.resource.data.keys().hasOnly(['s']) && request.resource.data.s is string && request.resource.data.s.size() == 43;
+    }
+    // Colección, álbumes y mazos: solo con la clave en la ruta. Un cambio antiguo nunca pisa a uno más reciente.
+    match /datos/{s}/x/{u} {
+      allow read: if s == clave();
+      allow create: if s == clave();
+      allow update: if s == clave() && request.resource.data.m >= resource.data.m;
+    }
+    // Códigos de un solo uso para añadir otro dispositivo; caducan a los 10 minutos.
+    match /codigos/{c} {
+      allow get: if resource.data.hasta > request.time;
+      allow create, update: if c.size() == 8 && request.resource.data.s == clave() && request.resource.data.hasta < request.time + duration.value(15, 'm');
+      allow delete: if true;
+    }
+    // Cartas que faltan en el catálogo: las puede leer cualquiera (así las revisa Claude); solo escriben los dispositivos conectados.
+    match /peticiones/{u} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['d', 'h', 'm', 't']) && request.resource.data.h == hashing.sha256(clave() + u).toHexString().lower();
+    }
+  }
+}

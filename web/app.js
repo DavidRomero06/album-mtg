@@ -16,8 +16,8 @@ const etq = (t) => ETIQ[t] || (t.startsWith('luces_') ? 'Luces ' + t.slice(6) : 
 const bd = new Promise((ok, mal) => { const r = indexedDB.open('album-mtg', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
 const leer = async (k) => { const b = await bd; return new Promise((ok, mal) => { const r = b.transaction('d').objectStore('d').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); }); };
 const escribir = async (k, v) => { const b = await bd; return new Promise((ok, mal) => { const t = b.transaction('d', 'readwrite'); t.objectStore('d').put(v, k); t.oncomplete = ok; t.onerror = t.onabort = () => mal(t.error); }); };
-let col = [], albumes = [], mazos = [], peticiones = [], aj = { fuente: 'cardmarket', cambio: 1.1 }, vivos = {};
-const guardar = (...ks) => { for (const k of ks) if (k === 'albumes' || k === 'mazos' || k === 'peticiones') sellar(k); return Promise.all(ks.map((k) => escribir(k, { col, albumes, mazos, peticiones, aj, vivos }[k]))).catch((e) => avisar('No se ha podido guardar: ' + e.message)); };
+let col = [], albumes = [], mazos = [], peticiones = [], aj = { fuente: 'cardmarket', cambio: 1.1 }, vivos = {}, ajustes = [], precios = [];
+const guardar = (...ks) => { for (const k of ks) { if (k === 'aj') anotarAj(); if (k === 'vivos') anotarVivos(); const l = { aj: 'ajustes', vivos: 'precios' }[k] || k; if (listaDe[l]) { sellar(l); if (l !== k) ks = [...ks, l]; } } return Promise.all(ks.map((k) => escribir(k, { ...Object.fromEntries(LISTAS.map((c) => [c, listaDe[c]()])), aj, vivos }[k]))).catch((e) => avisar('No se ha podido guardar: ' + e.message)); };
 
 /* ---------- Catálogo ---------- */
 let K, PR, IDS, DV, nCartas, impDe, busq, porIdCache = new Map();
@@ -420,11 +420,25 @@ function pegarLista(m, t) {
 }
 const listaTexto = (m) => [['c', 'Commander'], ['m', 'Deck'], ['s', 'Sideboard']].map(([z, t]) => { const x = m.c.filter((y) => y.z === z); return x.length ? t + '\n' + x.map((y) => { const k = kDe(y.id); if (k === undefined) return ''; const p = P(impDeK(k)); return `${y.n} ${p.nombre} (${p.s.c.toUpperCase()}) ${p.num}`; }).filter(Boolean).join('\n') : ''; }).filter(Boolean).join('\n\n');
 
-/* ---------- Sincronización con un repositorio privado de GitHub ---------- */
+/* ---------- Sincronización entre dispositivos (Firestore) ---------- */
 // Cada elemento lleva su fecha de cambio (m); al unir dos dispositivos gana el cambio más reciente de cada uno y los borrados se recuerdan en `quitados`.
-const REPO = 'album-mtg-datos', FICH = 'coleccion.json.gz', GH = 'https://api.github.com';
-let quitados = {}, sinc = null, previo = {}, estadoS = '', tSinc, enCurso = false, otra = false;
-const listaDe = { col: () => col, albumes: () => albumes, mazos: () => mazos, peticiones: () => peticiones };
+// Solo viajan los elementos cambiados: `sinc.desde` marca hasta dónde se ha leído y `subido` la última versión de cada elemento que ya está en la nube.
+const PROYECTO = 'album-mtg'; // identificador del proyecto de Firebase; no es secreto, el acceso lo limita firestore.rules
+const DOCS = `projects/${PROYECTO}/databases/(default)/documents`, FS = 'https://firestore.googleapis.com/v1/' + DOCS;
+let quitados = {}, sinc = null, subido = {}, previo = {}, estadoS = '', tSinc, enCurso = false, otra = false;
+// Todo lo que se guarda pasa por aquí: para sincronizar algo nuevo basta con añadirlo a listaDe y ponDe.
+const listaDe = { col: () => col, albumes: () => albumes, mazos: () => mazos, peticiones: () => peticiones, ajustes: () => ajustes, precios: () => precios }, LISTAS = Object.keys(listaDe);
+const ponDe = { col: (v) => { col = v; }, albumes: (v) => { albumes = v; }, mazos: (v) => { mazos = v; }, peticiones: (v) => { peticiones = v; }, ajustes: (v) => { ajustes = v; for (const e of v) aj[e.u.slice(3)] = e.v; }, precios: (v) => { precios = v; for (const e of v) Object.assign(vivos, masNuevos(vivos, e.v)); } };
+// Ajustes: un elemento por opción. Precios al momento: 16 grupos según el identificador de la carta, para no gastar una escritura por carta.
+const AJ0 = { ...aj };
+function anotarAj() { for (const [n, v] of Object.entries(aj)) { const e = ajustes.find((x) => x.u === 'aj-' + n); if (e) e.v = v; else ajustes.push({ u: 'aj-' + n, v, m: v === AJ0[n] ? 1 : 2 }); } }
+function anotarVivos() { const g = {}; for (const [id, v] of Object.entries(vivos)) if (v.t > PR.creado) (g[id[0]] ||= {})[id] = v; for (const [x, v] of Object.entries(g)) { const e = precios.find((y) => y.u === 'vi-' + x); if (e) e.v = v; else precios.push({ u: 'vi-' + x, v }); } }
+const masNuevos = (a, b) => { const r = {}; for (const id in b) r[id] = a[id]?.t > b[id].t ? a[id] : b[id]; return r; };
+function juntarPrecios(x) { // une carta a carta; si aquí había algo que el otro no tiene, el resultado se vuelve a enviar
+  const e = precios.find((y) => y.u === x.u); if (!e) return x; const v = { ...e.v, ...masNuevos(e.v, x.v) };
+  return Object.keys(v).every((id) => v[id].t === x.v[id]?.t) ? x : { ...x, v, m: Math.max(x.m, e.m || 0) + 1 };
+}
+const publico = { peticiones: ({ visto, ...e }) => e }; // listas que además se copian a un sitio legible sin clave, y qué se copia
 const texto = (o) => { const { k, i, m, ...e } = o; return JSON.stringify(Object.fromEntries(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1)))); };
 const recordar = (c) => { previo[c] = new Map(listaDe[c]().map((e) => [e.u, texto(e)])); };
 function sellar(c) {
@@ -434,53 +448,94 @@ function sellar(c) {
   previo[c] = n; escribir('quitados', quitados).catch(() => {}); programar();
 }
 function unir(a, b, q) { const r = new Map(); for (const e of [...a, ...b]) { const v = r.get(e.u); if (!v || (e.m || 0) > (v.m || 0)) r.set(e.u, e); } return [...r.values()].filter((e) => !(q[e.u] >= (e.m || 0))); }
-const instantanea = () => ({ v: 1, col: limpio(), albumes, mazos, peticiones, quitados });
-const huella = (d) => JSON.stringify([...Object.keys(listaDe).map((c) => (d[c] || []).map((e) => [e.u, e.m || 0]).sort()), Object.entries(d.quitados || {}).sort()]);
-async function gh(ruta, op = {}) { return fetch(GH + ruta, { cache: 'no-store', ...op, headers: { Accept: 'application/vnd.github+json', ...op.headers, Authorization: 'Bearer ' + sinc.clave } }); }
-const aB64 = async (d) => { const u = new Uint8Array(await new Response(new Blob([JSON.stringify(d)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
-const falloGh = (r) => new Error(r.status === 401 ? 'la clave no es válida o ha caducado' : r.status === 403 ? 'la clave no tiene permiso para guardar en ' + REPO : 'GitHub respondió ' + r.status);
-async function remoto() {
-  const r = await gh(`/repos/${sinc.login}/${REPO}/contents/${FICH}`); if (r.status === 404) return { sha: undefined, d: { quitados: {} } }; if (!r.ok) throw falloGh(r);
-  const { sha } = await r.json(), b = await gh(`/repos/${sinc.login}/${REPO}/git/blobs/${sha}`, { headers: { Accept: 'application/vnd.github.raw+json' } }); if (!b.ok) throw falloGh(b);
-  return { sha, d: await new Response(b.body.pipeThrough(new DecompressionStream('gzip'))).json() };
+const huella = () => JSON.stringify([LISTAS.map((c) => listaDe[c]().map((e) => [e.u, e.m || 0]).sort()), Object.entries(quitados).sort()]);
+async function fs(ruta, op = {}) {
+  const r = await fetch(FS + ruta, { cache: 'no-store', ...op, ...(op.body ? { method: 'POST', body: JSON.stringify(op.body) } : {}) }); if (r.ok) return r.json();
+  throw Object.assign(new Error(r.status === 429 ? 'se ha llegado al límite gratuito de hoy; seguirá mañana' : r.status === 403 ? 'este dispositivo no tiene permiso' : 'el servicio respondió ' + r.status), { estado: r.status });
 }
+const escribirNube = (writes) => fs(':commit', { body: { writes } });
+const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((x) => hex[x]).join('');
+async function bajarCambios(s, desde) {
+  const cambios = []; let hasta, tras;
+  do {
+    const r = await fs(`/datos/${s}:runQuery`, { body: { structuredQuery: { from: [{ collectionId: 'x' }], where: { fieldFilter: { field: { fieldPath: 't' }, op: 'GREATER_THAN', value: { timestampValue: desde } } }, orderBy: [{ field: { fieldPath: 't' } }, { field: { fieldPath: '__name__' } }], limit: 300, ...(tras ? { startAt: { values: tras, before: false } } : {}) } } });
+    const d = r.filter((x) => x.document).map((x) => x.document); hasta ||= r.find((x) => x.readTime).readTime;
+    for (const { name, fields: f } of d) cambios.push({ u: name.split('/').pop(), c: f.c.stringValue, m: +f.m.integerValue, d: f.d.stringValue });
+    const z = d.at(-1); tras = d.length === 300 && [{ timestampValue: z.fields.t.timestampValue }, { referenceValue: z.name }];
+  } while (tras);
+  return { cambios, hasta: new Date(new Date(hasta) - 10000).toISOString() }; // 10 s de margen por si otra escritura iba a medias
+}
+function pendientes() {
+  const r = [], hay = new Set();
+  for (const c of LISTAS) for (const e of listaDe[c]()) { hay.add(e.u); if (subido[e.u]?.[0] !== e.m) { const { k, i, ...x } = e; r.push({ u: e.u, c, m: e.m, d: JSON.stringify(x) }); } }
+  for (const [u, m] of Object.entries(quitados)) if (!hay.has(u) && subido[u]?.[0] !== m) r.push({ u, c: subido[u]?.[1] || '', m, d: '' });
+  return r;
+}
+async function subirCambios(p) {
+  for (let n = 0; n < p.length;) {
+    const lote = [], w = []; let peso = 0;
+    while (n < p.length && lote.length < 200 && (!lote.length || peso + p[n].d.length < 2e6)) { peso += p[n].d.length; lote.push(p[n++]); }
+    const t = [{ fieldPath: 't', setToServerValue: 'REQUEST_TIME' }];
+    for (const x of lote) {
+      const f = { m: { integerValue: String(x.m) }, d: { stringValue: x.d } };
+      w.push({ update: { name: `${DOCS}/datos/${sinc.s}/x/${x.u}`, fields: { ...f, c: { stringValue: x.c } } }, updateTransforms: t });
+      if (publico[x.c]) w.push({ update: { name: `${DOCS}/${x.c}/${x.u}`, fields: { m: f.m, d: { stringValue: x.d && JSON.stringify(publico[x.c](JSON.parse(x.d))) }, h: { stringValue: await sha256(sinc.s + x.u) } } }, updateTransforms: t });
+    }
+    await escribirNube(w); for (const x of lote) subido[x.u] = [x.m, x.c]; await escribir('subido', subido);
+  }
+}
+const INICIO = '2000-01-01T00:00:00Z';
 const programar = (ms = 4000) => { if (!sinc) return; clearTimeout(tSinc); tSinc = setTimeout(sincronizar, ms); };
 async function sincronizar() {
   if (!sinc) return; if (enCurso) { otra = true; return; } if ($('#ficha').open) return programar(3000);
-  enCurso = true; clearTimeout(tSinc); ponerEstado('Sincronizando…');
+  enCurso = true; clearTimeout(tSinc); tSinc = 0; ponerEstado('Sincronizando…'); const yo = sinc;
   try {
+    let grandes = 0;
     for (let n = 0; ; n++) {
-      const { sha, d } = await remoto();
-      if ($('#ficha').open) { programar(3000); return; }
-      const antes = huella(instantanea());
-      for (const [u, t] of Object.entries(d.quitados || {})) quitados[u] = Math.max(quitados[u] || 0, t);
-      col = unir(col, d.col || [], quitados); albumes = unir(albumes, d.albumes || [], quitados); mazos = unir(mazos, d.mazos || [], quitados); peticiones = unir(peticiones, d.peticiones || [], quitados);
-      const ya = huella(instantanea());
-      if (ya !== antes) { enlazar(); Object.keys(listaDe).forEach(recordar); pintarNavAvisos(); await Promise.all([escribir('col', limpio()), escribir('albumes', albumes), escribir('mazos', mazos), escribir('peticiones', peticiones), escribir('quitados', quitados)]); if (!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) repintar(); }
-      if (ya === huella(d)) break;
-      const r = await gh(`/repos/${sinc.login}/${REPO}/contents/${FICH}`, { method: 'PUT', body: JSON.stringify({ message: 'Actualizar colección', content: await aB64(instantanea()), ...(sha ? { sha } : {}) }) });
-      if (r.ok) break; if ((r.status !== 409 && r.status !== 422) || n > 3) throw falloGh(r);
+      const { cambios, hasta } = await bajarCambios(yo.s, yo.desde);
+      if (sinc !== yo) return; if ($('#ficha').open) { programar(3000); return; }
+      const antes = huella(), d = Object.fromEntries(LISTAS.map((c) => [c, []]));
+      for (const x of cambios) { subido[x.u] = [x.m, x.c]; if (x.d) d[x.c]?.push(JSON.parse(x.d)); else quitados[x.u] = Math.max(quitados[x.u] || 0, x.m); }
+      d.precios = d.precios.map(juntarPrecios);
+      for (const c of LISTAS) ponDe[c](c === 'ajustes' ? unir(d[c], listaDe[c](), quitados) : unir(listaDe[c](), d[c], quitados)); // a igual fecha, los ajustes de la nube mandan
+      for (const c of LISTAS) for (const e of listaDe[c]()) delete quitados[e.u];
+      if (huella() !== antes) { enlazar(); LISTAS.forEach(recordar); await Promise.all([...LISTAS.map((c) => escribir(c, c === 'col' ? limpio() : listaDe[c]())), escribir('aj', aj), escribir('vivos', vivos), escribir('quitados', quitados)]); pintarFuente(); pintarNavAvisos(); if (!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) repintar(); }
+      if (cambios.length) await escribir('subido', subido); yo.desde = hasta; if (sinc !== yo) return; await escribir('sinc', yo);
+      const todo = pendientes(), p = todo.filter((x) => new Blob([x.d]).size < 9e5); grandes = todo.length - p.length; if (!p.length) break;
+      try { await subirCambios(p); break; } catch (e) { if (e.estado !== 403 && e.estado !== 409 || n > 3) throw e; } // otro dispositivo acaba de cambiar lo mismo: se vuelve a leer y se une
     }
-    ponerEstado('Sincronizado a las ' + new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }));
-  } catch (e) { ponerEstado(navigator.onLine === false ? 'Sin conexión. Se sincronizará al recuperarla.' : 'No se ha podido sincronizar: ' + e.message); }
+    ponerEstado('Sincronizado a las ' + new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + (grandes ? `. ${grandes} elementos ocupan demasiado y se quedan solo en este dispositivo.` : ''));
+  } catch (e) { ponerEstado(navigator.onLine === false || e instanceof TypeError ? 'Sin conexión. Se sincronizará al recuperarla.' : 'No se ha podido sincronizar: ' + e.message); }
   finally { enCurso = false; if (otra) { otra = false; programar(1000); } }
 }
 function ponerEstado(t) { estadoS = t; const e = $('#esinc'); if (e) e.textContent = t; }
-async function conectar(clave) {
-  sinc = { clave };
-  try {
-    const u = await gh('/user'); if (!u.ok) throw falloGh(u); sinc.login = (await u.json()).login;
-    const r = await gh(`/repos/${sinc.login}/${REPO}`); if (r.status === 404) throw new Error(`no encuentro el repositorio ${REPO}, o la clave no tiene acceso a él`); if (!r.ok) throw falloGh(r);
-    if (!(await r.json()).private) throw new Error(`el repositorio ${REPO} es público; ponlo en privado antes de guardar ahí tu colección`);
-    await escribir('sinc', sinc); vAjustes(); await sincronizar();
-  } catch (e) { sinc = null; avisar('No se ha podido conectar: ' + e.message); }
+async function conectar(s) { sinc = { s, desde: INICIO, listas: LISTAS.join() }; subido = {}; await escribir('subido', subido); await escribir('sinc', sinc); vAjustes(); await sincronizar(); }
+const alAzar = (n) => crypto.getRandomValues(new Uint8Array(n));
+async function primerDispositivo() {
+  const s = (await leer('clave-nueva')) || btoa(String.fromCharCode(...alAzar(32))).replaceAll('+', '-').replaceAll('/', '_').replace('=', ''); await escribir('clave-nueva', s); // si se corta la conexión a medias, se reintenta con la misma
+  try { await escribirNube([{ update: { name: DOCS + '/meta/clave', fields: { s: { stringValue: s } } }, currentDocument: { exists: false } }]); }
+  catch (e) { if (e.estado !== 403 && e.estado !== 409) throw e; await bajarCambios(s, new Date().toISOString()).catch(() => { throw new Error('ya hay otro dispositivo conectado. Pide un código en sus Ajustes y escríbelo aquí'); }); }
+  await conectar(s);
 }
-const bloqueSinc = () => sinc ? `<p id="esinc">${esc(estadoS || 'Conectado')}</p><div class="acc"><button class="p" data-a="sincronizar">Sincronizar ahora</button><button data-a="copiar-clave">Copiar la clave para otro dispositivo</button><button data-a="desconectar">Desconectar este dispositivo</button></div>`
-  : `<p>Guarda tu colección en un repositorio privado de tu GitHub y tenla igual en todos tus dispositivos.</p><ol><li><a href="https://github.com/new?name=${REPO}&visibility=private" target="_blank" rel="noopener">Crea el repositorio ${REPO}</a>. Tiene que ser privado.</li><li><a href="https://github.com/settings/personal-access-tokens/new?name=Album+MTG&expires_in=366&contents=write" target="_blank" rel="noopener">Crea una clave</a>. En «Repository access» elige «Only select repositories» y marca solo ${REPO}. En «Permissions», «Contents» debe estar en «Read and write».</li><li>Copia la clave y pégala aquí. Se guarda solo en este dispositivo.</li></ol><form id="fs" class="filtros"><input name="clave" type="password" autocomplete="off" required placeholder="github_pat_…" aria-label="Clave de GitHub" style="flex:1 1 240px"><button class="p">Conectar</button></form>`;
+const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+async function nuevoCodigo() {
+  let c = ''; while (c.length < 8) { const x = alAzar(1)[0]; if (x < 248) c += LETRAS[x % 31]; }
+  await escribirNube([{ update: { name: `${DOCS}/codigos/${c}`, fields: { s: { stringValue: sinc.s }, hasta: { timestampValue: new Date(Date.now() + 6e5).toISOString() } } } }]);
+  abrir(`<h1>Código nuevo</h1><p>Abre Álbum MTG en el otro dispositivo, entra en Ajustes y escribe este código:</p><p class="codigo" style="font-size:2rem;font-weight:700;letter-spacing:.12em;text-align:center">${c.slice(0, 4)}-${c.slice(4)}</p><p class="nota">Sirve una sola vez y caduca en 10 minutos. No se lo des a nadie.</p><div class="acc"><button class="p" data-a="cerrar">Hecho</button></div>`);
+}
+async function usarCodigo(t) {
+  if (/^[\w-]{43}$/.test(t)) return conectar(t); // la clave completa, para recuperar la colección si se pierden todos los dispositivos
+  const c = t.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 8) throw new Error('el código tiene 8 letras y números');
+  const d = await fs('/codigos/' + c).catch((e) => { throw e.estado === 403 || e.estado === 404 ? new Error('el código no es correcto o ha caducado') : e; });
+  await escribirNube([{ delete: `${DOCS}/codigos/${c}` }]).catch(() => {}); await conectar(d.fields.s.stringValue);
+}
+const intentar = async (f) => { try { await f(); } catch (e) { avisar('No se ha podido conectar: ' + (e instanceof TypeError ? 'no hay conexión' : e.message) + '.'); } };
+const bloqueSinc = () => !PROYECTO ? '<p>La sincronización todavía no está activada.</p>' : sinc ? `<p id="esinc">${esc(estadoS || 'Conectado')}</p><div class="acc"><button class="p" data-a="otro-dispositivo">Añadir otro dispositivo</button><button data-a="sincronizar">Sincronizar ahora</button><button data-a="desconectar">Desconectar este dispositivo</button></div>`
+  : '<p>Ten lo mismo en todos tus dispositivos: colección, álbumes, mazos, fotos, precios y ajustes. Si ya tienes cartas en varios, se juntan todas.</p><h3>Si es el primero que conectas</h3><div class="acc"><button class="p" data-a="primer-dispositivo">Activar la sincronización</button></div><h3>Si ya tienes otro conectado</h3><p>En el otro dispositivo, abre Ajustes y pulsa «Añadir otro dispositivo». Escribe aquí el código que aparece.</p><form id="fs" class="filtros"><input name="clave" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="ABCD-EFGH" aria-label="Código del otro dispositivo" style="flex:1 1 200px"><button class="p">Conectar</button></form>';
 
 /* ---------- Ajustes ---------- */
 function vAjustes() {
-  $('#vista').innerHTML = `<h1>Ajustes</h1><h2>Sincronización entre dispositivos</h2>${bloqueSinc()}<h2>Copia de seguridad</h2><p>${sinc ? 'Tu colección se guarda en este navegador y en tu repositorio privado.' : 'Tu colección se guarda solo en este navegador.'} Descarga una copia de vez en cuando.</p><div class="acc"><button class="p" data-a="exportar">Descargar copia</button><button data-a="importar">Cargar copia</button><button data-a="csv">Descargar colección en CSV</button></div><input type="file" id="arch" accept=".json" hidden>
+  $('#vista').innerHTML = `<h1>Ajustes</h1><h2>Sincronización entre dispositivos</h2>${bloqueSinc()}<h2>Copia de seguridad</h2><p>${sinc ? 'Tu colección se guarda en este dispositivo y en tu cuenta de Firebase.' : 'Tu colección se guarda solo en este navegador.'} Descarga una copia de vez en cuando.</p><div class="acc"><button class="p" data-a="exportar">Descargar copia</button><button data-a="importar">Cargar copia</button><button data-a="csv">Descargar colección en CSV</button></div><input type="file" id="arch" accept=".json" hidden>
   <h2>Cambio de moneda</h2><label>1 € equivale a <input id="cambio" type="number" step="0.01" min="0.1" value="${aj.cambio}" style="width:110px"> dólares</label><p class="nota">Solo se usa con los precios que pones tú, cuando la página elegida trabaja en la otra moneda.</p>
   <h2>Catálogo</h2><p>${K.objetos.toLocaleString('es-ES')} cartas registradas (${K.nP.toLocaleString('es-ES')} impresiones en todos sus idiomas) con datos de Scryfall del ${new Date(K.creado).toLocaleDateString('es-ES')}. Los precios vienen de ${PR.fuentes.map((f) => esc(f.n)).join(', ')}, a través de Scryfall y MTGJSON.</p><p class="nota">Aplicación no oficial, amparada por la Política de contenido de fans de Wizards of the Coast. No está aprobada ni respaldada por Wizards. Parte del material es propiedad de Wizards of the Coast. © Wizards of the Coast LLC.</p>`;
 }
@@ -506,7 +561,7 @@ const ACC = {
   filtros: () => $('#ff').classList.toggle('ab'), cerrar: () => $('#ficha').close(), refrescar, manual, 'cambiar-version': cambiarVersion, limpiar: () => { ff = vacioF(); vCatalogo(); },
   'album-busqueda': async () => { const n = await preguntar('Guardar como álbum', 'El álbum tendrá un hueco por cada resultado de esta búsqueda y se actualizará con las cartas nuevas.', ff.q || 'Mi álbum'); if (!n) return; const a = { u: nuevoId(), n, tipo: 'busqueda', f: { ...ff } }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; },
   'a-destino': async () => { const v = $('#adest').value; if (!v) return avisar('Elige un álbum o un mazo.'); destino = v; const u = v.slice(1); if (v[0] === 'a') { const a = albumes.find((x) => x.u === u); if (a.ids.includes(idDe(kVer))) return avisar('Ya está en ese álbum.'); a.ids.push(idDe(kVer)); await guardar('albumes'); avisar('Añadida a ' + a.n); } else { const m = mazos.find((x) => x.u === u); const s = sumar(m, kVer, 1, v[0]); if (!s.p) return avisar(s.no + '.'); await guardar('mazos'); const q = P(impDeK(s.k)); avisar(`Añadida a ${m.n}${q.i !== impDeK(kVer) ? ` con la versión que tienes: ${q.s.n} nº ${q.num}` : ''}.`); } repintar(); },
-  sincronizar, 'copiar-clave': async () => { try { await navigator.clipboard.writeText(sinc.clave); avisar('Clave copiada. Pégala en Ajustes del otro dispositivo.'); } catch { avisar('Este navegador no deja copiar.'); } },
+  sincronizar, 'primer-dispositivo': () => intentar(primerDispositivo), 'otro-dispositivo': () => intentar(nuevoCodigo),
   desconectar: async () => { if (await preguntar('Desconectar este dispositivo', 'La colección se queda aquí, pero dejará de actualizarse con los demás.', null, 'Desconectar')) { sinc = null; clearTimeout(tSinc); await escribir('sinc', null); vAjustes(); } },
   'mas-otras': (b) => { const o = impDe[K.P.c[impDeK(kVer)]]; b.parentNode.innerHTML = o.map((x) => celda(K.P.o[x], { x: tengoI.get(x) ? '×' + tengoI.get(x) : 0, sub: `${esc(K.sets[K.P.s[x]].n)} ${esc(K.P.n[x])}` })).join(''); },
   'borrar-copia': async (b) => { const q = col.find((e) => e.u === b.dataset.u); if (await preguntar('Quitar de la colección', `${nombreE(q)}, ${extras(q)}`, null, 'Quitar')) { col = col.filter((e) => e !== q); await guardarCol(); repintar(); } },
@@ -548,14 +603,14 @@ document.addEventListener('submit', async (ev) => {
   else if (f.id === 'fm') { col.push({ u: nuevoId(), ...leerForm(f), nombre: f.nombre.value.trim(), foto: await reducir(f.foto.files[0]), t: Date.now() }); await guardarCol(); $('#ficha').close(); repintar(); }
   else if (f.id === 'fal') { const s = f.set.value, n = f.n.value.trim() || (s ? K.sets[K.setDe.get(s)].n : 'Mi álbum'), a = { u: nuevoId(), n, tipo: s ? 'set' : 'libre', ...(s ? { set: s } : { ids: [] }) }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; }
   else if (f.id === 'fma') { const m = { u: nuevoId(), n: f.n.value.trim(), f: f.f.value, solo: !!f.solo.value, ban: f.ban.checked, c: [] }; mazos.push(m); await guardar('mazos'); location.hash = 'mazos-' + m.u; }
-  else if (f.id === 'fs') { const c = f.clave.value.trim(); f.reset(); await conectar(c); }
+  else if (f.id === 'fs') { const c = f.clave.value.trim(); f.reset(); await intentar(() => usarCodigo(c)); }
   else if (f.id === 'fl') { const m = mazoAct(), { mal, fuera } = pegarLista(m, f.t.value), ul = (t, l) => (l.length ? `<h2>${t}</h2><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''); await guardar('mazos'); ir(); if (mal.length + fuera.length) abrir(`<h1>Algunas cartas no han entrado</h1><p>El resto se ha añadido al mazo.</p>${ul('No encontradas', mal)}${ul('No permitidas en este mazo', fuera)}`); else { $('#ficha').close(); avisar('Lista añadida.'); } }
 });
 addEventListener('hashchange', () => { if ($('#ficha').open) $('#ficha').close(); ir(); scrollTo(0, 0); });
 (async () => {
   try {
     await cargar(); col = (await leer('col')) || []; albumes = (await leer('albumes')) || []; mazos = (await leer('mazos')) || []; peticiones = (await leer('peticiones')) || []; aj = { ...aj, ...(await leer('aj')) }; vivos = (await leer('vivos')) || {};
-    quitados = (await leer('quitados')) || {}; sinc = (await leer('sinc')) || null; for (const e of [...col, ...albumes, ...mazos, ...peticiones]) e.m ||= e.t || 1; Object.keys(listaDe).forEach(recordar);
-    enlazar(); pintarFuente(); ir(); cargarAvisos(); sincronizar(); document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); else if (tSinc) sincronizar(); }); addEventListener('online', () => sincronizar()); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+    ajustes = (await leer('ajustes')) || []; precios = (await leer('precios')) || []; anotarAj(); if (!precios.length) anotarVivos(); quitados = (await leer('quitados')) || {}; subido = (await leer('subido')) || {}; sinc = (await leer('sinc')) || null; if (!sinc?.s || !PROYECTO) sinc = null; /* las conexiones antiguas eran con GitHub */ else if (sinc.listas !== LISTAS.join()) Object.assign(sinc, { desde: INICIO, listas: LISTAS.join() }); /* lista nueva: se relee todo */ for (const c of LISTAS) for (const e of listaDe[c]()) e.m ||= e.t || 1; LISTAS.forEach(recordar);
+    enlazar(); pintarFuente(); ir(); cargarAvisos(); sincronizar(); document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); else if (tSinc) sincronizar(); }); addEventListener('online', () => sincronizar()); setInterval(() => { if (!document.hidden) sincronizar(); }, 30000); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
   } catch (e) { console.error(e); $('#vista').innerHTML = `<p class="vacio">No se ha podido abrir el catálogo: ${esc(e.message)}</p>`; }
 })();
