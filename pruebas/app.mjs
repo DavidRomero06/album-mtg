@@ -8,7 +8,7 @@ const h = (x) => p.evaluate((x) => { location.hash = x; }, x).then(() => p.waitF
 const eq = (a, b) => assert.equal(a.replace(/\s/g, ' '), b);
 await p.goto('file://' + path.resolve(process.argv[2])); await p.waitForSelector('#tot'); eq(await tot(), '0,00 €');
 // catálogo: nombre español, una por carta, digital oculta
-await h('catalogo'); assert.match(await p.textContent('#cuenta'), /^32 cartas/);
+await h('catalogo'); assert.match(await p.textContent('#cuenta'), /^33 cartas/);
 await p.fill('#q', 'relampago'); await p.waitForTimeout(400); assert.equal(await p.locator('#res .c').count(), 1);
 await p.click('#res .c'); assert.equal(await p.locator('#otras .c').count(), 3); await p.click('#otras .c:has-text("Edición aaa")');
 // 3 iguales se suman; la firmada va aparte
@@ -36,6 +36,18 @@ await h('catalogo'); await p.click('#res .c'); await p.selectOption('#adest', { 
 await h('mazos'); await p.fill('#fma input', 'Rojo'); await p.selectOption('#fma select', 'vintage'); await p.click('#fma button'); await p.waitForTimeout(150);
 await p.click('[data-a=pegar]'); await p.fill('#fl textarea', 'Deck\n4 Rayo de Prueba (AAA) 1\n2 Cara\n1 No Existe\nSideboard\n1 Reversible'); await p.click('#fl button'); await p.waitForTimeout(200);
 assert.match(await p.textContent('#ficha'), /No Existe/); await p.click('[data-a=cerrar]'); const m = await p.textContent('#vista'); assert.match(m, /6 \+ 1/); assert.match(m, /máximo de 1/); if (cap) await p.screenshot({ path: cap + '/mazo.png' });
+// baneadas: no entran salvo que el mazo las permita
+const pega = async (t) => { await p.click('[data-a=pegar]'); await p.fill('#fl textarea', t); await p.click('#fl button'); await p.waitForTimeout(200); const d = await p.evaluate(() => $('#ficha').open ? $('#ficha').textContent : ''); if (d) await p.click('[data-a=cerrar]'); return d; };
+const vista = () => p.textContent('#vista'), crear = async (n, f, solo, ban) => { await h('mazos'); await p.fill('#fma input[name=n]', n); await p.selectOption('#fma [name=f]', f); await p.selectOption('#fma [name=solo]', solo); if (ban) await p.check('#fma [name=ban]'); await p.click('#fma button'); await p.waitForTimeout(150); };
+assert.match(await pega('1 Prohibida'), /Prohibida está baneada en Vintage/); await p.check('#mban'); await p.waitForTimeout(150); assert.equal(await pega('1 Prohibida'), ''); assert.match(await vista(), /Este mazo las permite/); assert.equal(await p.locator('td .tag.ban').count(), 1);
+await p.uncheck('#mban'); await p.waitForTimeout(150); assert.match(await vista(), /Quítalas o marca/); await p.click('tr:has-text("Prohibida") [aria-label="Añadir una"]'); await p.waitForTimeout(150); assert.match(await p.textContent('#aviso'), /baneada en Vintage/);
+await p.selectOption('#mfor', ''); await p.waitForTimeout(150); assert.equal(await p.isDisabled('#mban'), true); assert.equal(await p.locator('td .tag.ban').count(), 0);
+await crear('Libre', 'commander', '', false); await p.click('[data-a=buscar-mazo]'); await p.waitForTimeout(200); assert.match(await vista(), /Añadiendo a Libre/); await p.fill('#q', ''); await p.waitForTimeout(400); assert.match(await p.textContent('#cuenta'), /^32 cartas/); await p.click('[data-a=soltar-mazo]'); assert.match(await p.textContent('#cuenta'), /^33 cartas/);
+// solo mi colección: tengo 5 Rayo de Prueba, todas de aaa
+await crear('Mío', 'legacy', '1', true); assert.match(await pega('9 Rayo de Prueba (BBB) 2a\n1 Carta 7'), /4 Rayo de Prueba: Solo tienes 5.*1 Carta 7: Carta 7 no está en tu colección/s); assert.match(await vista(), /La tienes/); assert.match(await p.evaluate(() => listaTexto(mazoAct())), /^Deck\n(\d Rayo de Prueba \(AAA\) 1\n?)+$/);
+await p.click('[aria-label="Quitar una"]'); await p.waitForTimeout(150); if (cap) await p.screenshot({ path: cap + '/mazo-solo.png' }); await p.click('[data-a=buscar-mazo]'); await p.waitForTimeout(200); assert.match(await p.textContent('#cuenta'), /^1 cartas?/); if (cap) await p.screenshot({ path: cap + '/catalogo-mazo.png' });
+await p.click('#res .c'); await p.click('#otras .c:has-text("Edición bbb")'); await p.click('[data-a=a-destino]'); await p.waitForTimeout(150); assert.match(await p.textContent('#aviso'), /con la versión que tienes: Edición aaa/); await p.click('[data-a=a-destino]'); await p.waitForTimeout(150); assert.match(await p.textContent('#aviso'), /Solo tienes 5/); await p.click('[data-a=cerrar]');
+await p.click('.barra [data-ir]'); await p.waitForTimeout(150); await h('catalogo'); assert.match(await p.textContent('#cuenta'), /^33 cartas/);
 // fuera de catálogo, persistencia y copia de seguridad
 await h('coleccion'); await p.click('[data-a=manual]'); await p.fill('#fm [name=nombre]', '<b>Rara</b>'); await p.fill('#fm [name=manual]', '5'); await p.click('#fm button.p'); await p.waitForTimeout(200); eq(await tot(), '33,50 €');
 await p.reload(); await p.waitForSelector('#tot'); eq(await tot(), '33,50 €'); await h('ajustes'); const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-a=exportar]')]); const f = await dl.path();

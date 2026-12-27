@@ -111,14 +111,17 @@ const guardarCol = () => { sellar('col'); contar(); return escribir('col', limpi
 /* ---------- Búsqueda ---------- */
 function prepararBusqueda() { if (busq) return; const t = K.cartas.map((c) => new Set([norm(c[0])])); for (let i = 0; i < K.nP; i++) for (let k = K.P.o[i]; k < K.P.o[i + 1]; k++) if (K.L.n[k]) t[K.P.c[i]].add(K.L.n[k]); const nn = K.nombres.map(norm); busq = t.map((s) => [...s].map((x) => (typeof x === 'number' ? nn[x] : x)).join('\n')); }
 const vacioF = () => ({ q: '', set: '', idi: '', fin: '', rar: '', col: '', tipo: '', etq: '', art: '', dig: '', tengo: '', todas: '' });
-function buscar(f) {
+function buscar(f, m) { // con un mazo, solo lo que ese mazo admite
   prepararBusqueda();
   const q = norm(f.q.trim()), pal = q.split(/\s+/).filter(Boolean), art = norm(f.art || ''), tipo = f.tipo.toLowerCase();
   const okC = K.cartas.map((c, i) => pal.every((p) => busq[i].includes(p)) && (!tipo || c[1].toLowerCase().includes(tipo)) && (!f.col || (f.col === 'X' ? !c[2] : f.col === 'M' ? c[2].length > 1 : c[2] === f.col)));
+  const vb = m && !m.ban ? bitDe(m) : 0;
   const okE = f.etq ? K.etiq.map((e) => e.split(' ').includes(f.etq)) : null, okA = art ? K.artistas.map((a) => norm(a).includes(art)) : null;
   const s = f.set ? K.setDe.get(f.set) : -1, li = f.idi ? K.idiomas.indexOf(f.idi) : -1, r = [];
   for (let i = 0; i < K.nP; i++) {
     if (!okC[K.P.c[i]] || (s >= 0 && K.P.s[i] !== s) || (f.rar && K.P.r[i] !== f.rar) || (okE && !okE[K.P.t[i]]) || (okA && !okA[K.P.a[i]]) || (!f.dig && K.P.g[i] === '1')) continue;
+    if (vb && K.cartas[K.P.c[i]][7] & vb) continue;
+    if (m?.solo && !tengoI.has(i)) continue;
     if (f.tengo && (f.tengo === 'si') !== tengoI.has(i)) continue;
     let k = K.P.o[i];
     if (li >= 0 || f.fin !== '') { k = ks(i).find((x) => (li < 0 || K.L.l[x] === li) && (f.fin === '' || mascara(x) & (1 << f.fin))); if (k === undefined) continue; }
@@ -201,13 +204,13 @@ const TIPOS = [['creature', 'Criatura'], ['instant', 'Instantáneo'], ['sorcery'
 function vCatalogo() {
   const te = new Map(); K.etiq.forEach((e) => e.split(' ').forEach((t) => t && !t.startsWith('luces_') && te.set(t, etq(t))));
   const f = ff;
-  $('#vista').innerHTML = `<h1>Catálogo</h1><p class="nota">${K.nP.toLocaleString('es-ES')} impresiones distintas de ${K.cartas.length.toLocaleString('es-ES')} cartas, ${K.objetos.toLocaleString('es-ES')} contando cada idioma, en ${K.sets.length} ediciones.</p>
+  $('#vista').innerHTML = `<h1>Catálogo</h1><p class="nota">${K.nP.toLocaleString('es-ES')} impresiones distintas de ${K.cartas.length.toLocaleString('es-ES')} cartas, ${K.objetos.toLocaleString('es-ES')} contando cada idioma, en ${K.sets.length} ediciones.</p>${barraMazo()}
   <div class="filtros" id="ff"><input type="search" id="q" data-f="q" placeholder="Nombre en cualquier idioma" value="${esc(f.q)}"><button class="mf" data-a="filtros">Filtros</button><select data-f="set" aria-label="Edición">${opSets(f.set, 'Todas las ediciones')}</select><select data-f="idi" aria-label="Idioma">${ops(K.idiomas.map((x) => [x, IDIOMA[x] || x]), f.idi, 'Cualquier idioma')}</select><select data-f="fin" aria-label="Acabado">${ops(ACABADO.map((a, i) => [i, a]), f.fin, 'Cualquier acabado')}</select><select data-f="etq" aria-label="Versión">${ops([...te].sort((a, b) => a[1].localeCompare(b[1])), f.etq, 'Cualquier versión')}</select><select data-f="rar" aria-label="Rareza">${ops(Object.entries(RAREZA), f.rar, 'Cualquier rareza')}</select><select data-f="col" aria-label="Color">${ops([['W', 'Blanco'], ['U', 'Azul'], ['B', 'Negro'], ['R', 'Rojo'], ['G', 'Verde'], ['M', 'Multicolor'], ['X', 'Incoloro']], f.col, 'Cualquier color')}</select><select data-f="tipo" aria-label="Tipo">${ops(TIPOS, f.tipo, 'Cualquier tipo')}</select><input data-f="art" placeholder="Artista" aria-label="Artista" value="${esc(f.art)}"><select data-f="tengo" aria-label="En mi colección">${ops([['si', 'Las que tengo'], ['no', 'Las que me faltan']], f.tengo, 'Las tenga o no')}</select>
   <label class="chk"><input type="checkbox" data-f="todas"${f.todas ? ' checked' : ''}> Todas las versiones</label><label class="chk"><input type="checkbox" data-f="dig"${f.dig ? ' checked' : ''}> Incluir solo digitales</label><button data-a="limpiar">Quitar filtros</button><button data-a="album-busqueda">Guardar como álbum</button></div><p class="nota" id="cuenta"></p><div id="res"><div class="rej"></div></div>`;
   pintarCat();
 }
 function pintarCat() {
-  const l = buscar(ff), agr = !ff.todas && !ff.set;
+  const l = buscar(ff, mazoCat()), agr = !ff.todas && !ff.set;
   $('#cuenta').textContent = `${l.length.toLocaleString('es-ES')} ${agr ? 'cartas; abre una para ver todas sus versiones' : 'impresiones'}`;
   porTandas($('#res .rej'), l, (k) => { const i = impDeK(k), c = K.P.c[i], n = agr ? tengoC.get(c) : tengoI.get(i), v = impDe[c].length; return celda(k, { x: n ? '×' + n : 0, sub: agr ? `${v} ${v === 1 ? 'versión' : 'versiones'}` : undefined }); });
 }
@@ -292,7 +295,7 @@ function ficha(k) {
   kVer = k; const i = impDeK(k), p = P(i), c = p.c, otras = impDe[K.P.c[i]], mias = col.filter((e) => e.i === i), ac = [0, 1, 2].filter((j) => ks(i).some((x) => mascara(x) & (1 << j)));
   abrir(`<div class="dos"><div class="iz"><span class="im">${foto(k)}</span>${K.L.i[k] === '2' ? `<span class="im" style="margin-top:10px"><img src="${url(k, 'back')}" alt="Reverso"></span>` : ''}</div><div><h1>${esc(impreso(k) || p.nombre)}</h1>
   <p>${impreso(k) ? esc(p.nombre) + '<br>' : ''}${esc(c[1])}${c[4] ? ' · ' + esc(c[4]) : ''}<br>${esc(p.s.n)} (${esc(p.s.c.toUpperCase())}) nº ${esc(p.num)} · ${RAREZA[p.rar]} · ${esc(p.fecha)}<br>Ilustración: ${esc(p.artista)}</p>
-  <div>${p.etiq.split(' ').filter(Boolean).map((t) => `<span class="tag">${esc(etq(t))}</span>`).join('')}${p.digital ? '<span class="tag">Solo digital</span>' : ''}</div>
+  <div>${p.etiq.split(' ').filter(Boolean).map((t) => `<span class="tag">${esc(etq(t))}</span>`).join('')}${p.digital ? '<span class="tag">Solo digital</span>' : ''}${baneadaEn(c).length ? `<span class="tag ban">Baneada en ${baneadaEn(c).map((f) => FORMATO[f]).join(', ')}</span>` : ''}</div>
   <div class="scroll"><table><thead><tr><th>Página</th>${ac.map((j) => `<th class="n">${ACABADO[j]}</th>`).join('')}</tr></thead><tbody>${PR.fuentes.map((f) => `<tr${f.c === fuente().c ? ' style="font-weight:700"' : ''}><td>${esc(f.n)}</td>${ac.map((j) => `<td class="n">${dinero(precioDe(i, j, f.c), f.m)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
   ${mias.length ? `<h2>Tus copias</h2>${mias.map((e) => `<div><button class="lk" data-editar="${e.u}">×${e.n} ${esc(extras(e))}</button></div>`).join('')}` : ''}
   ${bloqueParecidas(k)}
@@ -338,9 +341,37 @@ function vAlbum(u) {
 }
 
 /* ---------- Mazos ---------- */
+// m.ban: admite cartas baneadas en su formato. m.solo: solo admite copias que estén en la colección.
+const bitDe = (m) => { const i = K.formatos.indexOf(m.f); return i < 0 ? 0 : 1 << i; };
+const hayBan = () => K.cartas[0]?.[7] !== undefined; // un catálogo guardado antes de esta versión no trae las baneadas
+const baneadaEn = (c) => K.formatos.filter((_, i) => c[7] & (1 << i));
+let paraMazo = ''; // mazo para el que se está mirando el catálogo
+const mazoCat = () => mazos.find((m) => m.u === paraMazo);
+const reglas = (m) => [m.solo ? 'solo cartas de tu colección' : 'cualquier carta, la tengas o no', bitDe(m) ? (m.ban ? 'con baneadas' : 'sin baneadas en ' + FORMATO[m.f]) : ''].filter(Boolean).join(', ');
+function barraMazo() { const m = mazoCat(); return m ? `<div class="barra"><span>Añadiendo a <b>${esc(m.n)}</b>: ${esc(reglas(m))}.</span><button class="p" data-ir="mazos-${m.u}">Volver al mazo</button><button data-a="soltar-mazo">Ver todo el catálogo</button></div>` : ''; }
+function elegir(m, k) { // la copia que entra en el mazo, o por qué no puede entrar
+  const i = impDeK(k), ci = K.P.c[i], c = K.cartas[ci];
+  if (!m.ban && c[7] & bitDe(m)) return { no: `${c[0]} está baneada en ${FORMATO[m.f]}` };
+  if (!m.solo) return { k };
+  const us = new Map(); let usadas = 0; for (const x of m.c) { const q = kDe(x.id); if (q === undefined) continue; const j = impDeK(q); us.set(j, (us.get(j) || 0) + x.n); if (K.P.c[j] === ci) usadas += x.n; }
+  const mias = col.filter((e) => e.i !== undefined && K.P.c[e.i] === ci), n = tengoC.get(ci) || 0;
+  if (!n) return { no: `${c[0]} no está en tu colección` };
+  if (usadas >= n) return { no: `Solo tienes ${n} de ${c[0]} y ya ${n === 1 ? 'está' : 'están'} en el mazo` };
+  const libre = (j) => tengoI.get(j) > (us.get(j) || 0), e = mias.find((x) => x.k === k && libre(x.i)) || mias.find((x) => x.i === i && libre(x.i)) || mias.find((x) => libre(x.i)) || mias[0];
+  return { k: e.k };
+}
+function sumar(m, k, n, z) { // añade hasta n copias respetando las opciones del mazo
+  let p = 0, r; while (p < n) { r = elegir(m, k); if (r.no) break; const q = m.solo ? 1 : n - p; meter(m, r.k, q, z); p += q; }
+  return { p, k: r?.k, no: r?.no };
+}
+function verBaneadas(m) {
+  const b = bitDe(m), l = K.cartas.filter((c) => c[7] & b).map((c) => c[0]).sort((a, b) => a.localeCompare(b));
+  abrir(`<h1>Baneadas en ${esc(FORMATO[m.f])}</h1><p class="nota">${l.length} cartas, según Scryfall el ${new Date(K.creado).toLocaleDateString('es-ES')}. La lista se renueva cada día.</p><ul class="cols">${l.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`);
+}
+const ORIGEN = [['', 'Cualquier carta'], ['1', 'Solo mi colección']];
 function vMazos(u) {
   if (u) return vMazo(u);
-  $('#vista').innerHTML = `<h1>Mazos</h1><form class="filtros" id="fma"><input name="n" placeholder="Nombre del mazo" aria-label="Nombre" required><select name="f" aria-label="Formato">${ops(Object.entries(FORMATO), 'commander', 'Sin formato')}</select><button class="p">Crear mazo</button></form><div class="lista">${mazos.map((m) => `<a href="#mazos-${m.u}"><b>${esc(m.n)}</b><small>${FORMATO[m.f] || 'Sin formato'} · ${m.c.reduce((s, x) => s + (x.z === 's' ? 0 : x.n), 0)} cartas</small></a>`).join('')}</div>${mazos.length ? '' : '<p class="vacio">Aún no tienes mazos.</p>'}`;
+  $('#vista').innerHTML = `<h1>Mazos</h1><form class="filtros" id="fma"><input name="n" placeholder="Nombre del mazo" aria-label="Nombre" required><select name="f" aria-label="Formato">${ops(Object.entries(FORMATO), 'commander', 'Sin formato')}</select><select name="solo" aria-label="Cartas del mazo">${ops(ORIGEN, '')}</select><label class="chk"><input type="checkbox" name="ban"> Permitir baneadas</label><button class="p">Crear mazo</button></form><div class="lista">${mazos.map((m) => `<a href="#mazos-${m.u}"><b>${esc(m.n)}</b><small>${FORMATO[m.f] || 'Sin formato'} · ${m.c.reduce((s, x) => s + (x.z === 's' ? 0 : x.n), 0)} cartas${m.solo ? ' · Solo mi colección' : ''}${m.ban ? ' · Con baneadas' : ''}</small></a>`).join('')}</div>${mazos.length ? '' : '<p class="vacio">Aún no tienes mazos.</p>'}`;
 }
 const mazoAct = () => mazos.find((m) => m.u === ruta()[1]), albumAct = () => albumes.find((a) => a.u === ruta()[1]);
 function grupoTipo(t) { t = t.toLowerCase(); for (const [a, b] of [['creature', 'Criaturas'], ['planeswalker', 'Planeswalkers'], ['land', 'Tierras'], ['instant', 'Instantáneos'], ['sorcery', 'Conjuros'], ['artifact', 'Artefactos'], ['enchantment', 'Encantamientos'], ['battle', 'Batallas']]) if (t.includes(a)) return b; return 'Otras'; }
@@ -352,9 +383,11 @@ function vMazo(u) {
   const cu = (z) => l.filter((y) => z.includes(y.x.z)).reduce((s, y) => s + y.x.n, 0), princ = cu('mc'), banq = cu('s');
   const tot = l.reduce((s, y) => s + minimo(y.i) * y.x.n, 0), nec = new Map(); l.forEach((y) => nec.set(y.ci, (nec.get(y.ci) || 0) + y.x.n));
   let faltan = 0, coste = 0; nec.forEach((n, ci) => { const q = Math.max(0, n - (tengoC.get(ci) || 0)); if (q) { faltan += q; coste += q * minimo(l.find((y) => y.ci === ci).i); } });
-  const fi = K.formatos.indexOf(m.f), av = [];
+  const fi = K.formatos.indexOf(m.f), av = [], bit = bitDe(m), esBan = (y) => !!(y.c[7] & bit);
+  if (m.solo) { const no = [...nec].filter(([ci, n]) => n > (tengoC.get(ci) || 0)); if (no.length) av.push('No están en tu colección: ' + no.map(([ci, n]) => `${n - (tengoC.get(ci) || 0)} ${K.cartas[ci][0]}`).join(', ')); }
   if (fi >= 0) {
-    const mal = l.filter((y) => !(y.c[5] & (1 << fi))); if (mal.length) av.push('No legales en ' + FORMATO[m.f] + ': ' + [...new Set(mal.map((y) => y.c[0]))].join(', '));
+    const bn = [...new Set(l.filter(esBan).map((y) => y.c[0]))]; if (bn.length) av.push(`Baneadas en ${FORMATO[m.f]}: ${bn.join(', ')}. ${m.ban ? 'Este mazo las permite, pero no vale para juego oficial.' : 'Quítalas o marca «Permitir baneadas».'}`);
+    const mal = l.filter((y) => !(y.c[5] & bit) && !esBan(y)); if (mal.length) av.push('No legales en ' + FORMATO[m.f] + ': ' + [...new Set(mal.map((y) => y.c[0]))].join(', '));
     const uno = ['commander', 'brawl'].includes(m.f);
     nec.forEach((n, ci) => { const c = K.cartas[ci], max = uno || c[6] & (1 << fi) ? 1 : 4; if (n > max && !basica(c)) av.push(`${n} copias de ${c[0]}; lo normal es un máximo de ${max}`); });
     if (m.f === 'commander') { if (princ !== 100) av.push(`Un mazo de Commander tiene 100 cartas y este lleva ${princ}`); const com = l.filter((y) => y.x.z === 'c'); if (!com.length) av.push('Falta elegir comandante'); else { const id = com.map((y) => y.c[2]).join(''), f = l.filter((y) => [...y.c[2]].some((q) => !id.includes(q))); if (f.length) av.push('Fuera de la identidad de color: ' + f.map((y) => y.c[0]).join(', ')); } }
@@ -364,14 +397,15 @@ function vMazo(u) {
   const gr = new Map(); l.forEach((y) => { const g = y.x.z === 'c' ? 'Comandante' : y.x.z === 's' ? 'Banquillo' : grupoTipo(y.c[1]); gr.has(g) ? gr.get(g).push(y) : gr.set(g, [y]); });
   const ord = ['Comandante', 'Criaturas', 'Planeswalkers', 'Instantáneos', 'Conjuros', 'Artefactos', 'Encantamientos', 'Batallas', 'Otras', 'Tierras', 'Banquillo'];
   $('#vista').innerHTML = `<a href="#mazos">Todos los mazos</a><h1 style="margin-top:8px">${esc(m.n)}</h1><div class="total"><div class="m"><b>${princ}${banq ? ' + ' + banq : ''}</b><span>cartas</span></div><div class="m"><b>${dinero(tot)}</b><span>precio en ${esc(fuente().n)}</span></div><div class="m"><b>${faltan}</b><span>te faltan${coste ? ` (${dinero(coste)})` : ''}</span></div></div>
-  <div class="filtros"><select id="mfor" aria-label="Formato">${ops(Object.entries(FORMATO), m.f, 'Sin formato')}</select><button class="p" data-a="buscar-mazo">Añadir cartas</button><button data-a="pegar">Pegar una lista</button><button data-a="copiar">Copiar la lista</button><button data-a="ren-mazo">Cambiar nombre</button><button data-a="borrar-mazo">Eliminar mazo</button></div>
+  <div class="filtros"><select id="mfor" aria-label="Formato">${ops(Object.entries(FORMATO), m.f, 'Sin formato')}</select><select id="msolo" aria-label="Cartas del mazo">${ops(ORIGEN, m.solo ? '1' : '')}</select><label class="chk"><input type="checkbox" id="mban"${m.ban ? ' checked' : ''}${bit ? '' : ' disabled'}> Permitir baneadas</label><button class="p" data-a="buscar-mazo">Añadir cartas</button><button data-a="pegar">Pegar una lista</button><button data-a="copiar">Copiar la lista</button><button data-a="ren-mazo">Cambiar nombre</button><button data-a="borrar-mazo">Eliminar mazo</button></div>
+  <p class="nota">${!bit ? 'Elige un formato para saber qué cartas están baneadas.' : hayBan() ? `Baneadas actualizadas el ${new Date(K.creado).toLocaleDateString('es-ES')}. <button class="lk" data-a="ver-baneadas">Ver la lista de ${esc(FORMATO[m.f])}</button>` : 'La lista de baneadas se está descargando. La verás la próxima vez que abras la app.'}</p>
   ${av.length ? `<ul>${av.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${l.length ? `<h2>Curva de maná</h2><div class="curva">${cur.map((n, i) => `<div>${n || ''}<i style="height:${(n / mx) * 75}%"></i>${i === 7 ? '7+' : i}</div>`).join('')}</div>` : '<p class="vacio">Mazo vacío.</p>'}
-  ${ord.filter((g) => gr.has(g)).map((g) => `<h2>${g} (${gr.get(g).reduce((s, y) => s + y.x.n, 0)})</h2><table><tbody>${gr.get(g).sort((a, b) => a.c[3] - b.c[3] || a.c[0].localeCompare(b.c[0])).map((y) => { const q = m.c.indexOf(y.x), te = tengoC.get(y.ci) || 0; return `<tr><td><button class="lk" data-ver="${y.k}">${esc(impreso(y.k) || y.c[0])}</button></td><td class="oc">${esc(y.c[4])}</td><td class="oc">${te >= nec.get(y.ci) ? 'La tienes' : `Tienes ${te} de ${nec.get(y.ci)}`}</td><td class="n">${dinero(minimo(y.i))}</td><td class="n"><button data-mq="${q},-1" aria-label="Quitar una">−</button> ${y.x.n} <button data-mq="${q},1" aria-label="Añadir una">+</button></td><td class="oc"><select data-mz="${q}" aria-label="Zona">${ops([['m', 'Principal'], ['s', 'Banquillo'], ['c', 'Comandante']], y.x.z)}</select></td></tr>`; }).join('')}</tbody></table>`).join('')}`;
+  ${ord.filter((g) => gr.has(g)).map((g) => `<h2>${g} (${gr.get(g).reduce((s, y) => s + y.x.n, 0)})</h2><table><tbody>${gr.get(g).sort((a, b) => a.c[3] - b.c[3] || a.c[0].localeCompare(b.c[0])).map((y) => { const q = m.c.indexOf(y.x), te = tengoC.get(y.ci) || 0; return `<tr><td><button class="lk" data-ver="${y.k}">${esc(impreso(y.k) || y.c[0])}</button>${esBan(y) ? ' <span class="tag ban">Baneada</span>' : ''}</td><td class="oc">${esc(y.c[4])}</td><td class="oc">${te >= nec.get(y.ci) ? 'La tienes' : `Tienes ${te} de ${nec.get(y.ci)}`}</td><td class="n">${dinero(minimo(y.i))}</td><td class="n"><button data-mq="${q},-1" aria-label="Quitar una">−</button> ${y.x.n} <button data-mq="${q},1" aria-label="Añadir una">+</button></td><td class="oc"><select data-mz="${q}" aria-label="Zona">${ops([['m', 'Principal'], ['s', 'Banquillo'], ['c', 'Comandante']], y.x.z)}</select></td></tr>`; }).join('')}</tbody></table>`).join('')}`;
 }
 function meter(m, k, n, z) { const id = idDe(k), x = m.c.find((y) => y.id === id && y.z === z); x ? (x.n += n) : m.c.push({ id, n, z }); }
 function pegarLista(m, t) {
   const mapa = new Map(); K.cartas.forEach((c, i) => { for (const n of [c[0], c[0].split(' // ')[0]]) { const q = norm(n); if (!mapa.has(q) || /Token|^Card/.test(K.cartas[mapa.get(q)][1])) mapa.set(q, i); } });
-  prepararBusqueda(); let z = 'm'; const mal = [];
+  prepararBusqueda(); let z = 'm'; const mal = [], fuera = [];
   for (let l of t.split(/\r?\n/)) {
     l = l.trim(); if (!l || l.startsWith('//')) continue;
     if (/^(sideboard|banquillo|sb)\b:?$/i.test(l)) { z = 's'; continue; } if (/^(commander|comandante):?$/i.test(l)) { z = 'c'; continue; } if (/^(deck|mazo|main(deck)?|principal):?$/i.test(l)) { z = 'm'; continue; }
@@ -380,9 +414,9 @@ function pegarLista(m, t) {
     let ci = mapa.get(q); if (ci === undefined) ci = busq.findIndex((b) => b.split('\n').includes(q)); if (ci === undefined || ci < 0) { mal.push(l); continue; }
     const im = impDe[ci]; let i; if (r[3]) i = im.find((x) => K.sets[K.P.s[x]].c === r[3].toLowerCase() && (!r[4] || K.P.n[x] === r[4])) ?? im.find((x) => K.sets[K.P.s[x]].c === r[3].toLowerCase());
     i ??= im.find((x) => tengoI.has(x)) ?? im.filter((x) => K.P.g[x] === '0' && minimo(x)).sort((a, b) => minimo(a) - minimo(b))[0] ?? im[0];
-    meter(m, K.P.o[i], +(r[1] || 1), zz);
+    const n = +(r[1] || 1), s = sumar(m, K.P.o[i], n, zz); if (s.p < n) fuera.push(`${n - s.p} ${K.cartas[ci][0]}: ${s.no}`);
   }
-  return mal;
+  return { mal, fuera };
 }
 const listaTexto = (m) => [['c', 'Commander'], ['m', 'Deck'], ['s', 'Sideboard']].map(([z, t]) => { const x = m.c.filter((y) => y.z === z); return x.length ? t + '\n' + x.map((y) => { const k = kDe(y.id); if (k === undefined) return ''; const p = P(impDeK(k)); return `${y.n} ${p.nombre} (${p.s.c.toUpperCase()}) ${p.num}`; }).filter(Boolean).join('\n') : ''; }).filter(Boolean).join('\n\n');
 
@@ -463,7 +497,7 @@ function preguntar(t, x, v, ok = 'Aceptar') { return new Promise((res) => { abri
 
 /* ---------- Navegación y eventos ---------- */
 const ruta = () => { const [a, ...b] = (location.hash.slice(1) || 'coleccion').split('-'); return [a, b.join('-')]; };
-function ir() { const [r, u] = ruta(); document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + r)); obs?.disconnect(); ({ coleccion: vColeccion, catalogo: vCatalogo, albumes: vAlbumes, mazos: vMazos, ajustes: vAjustes }[r] || vColeccion)(u); }
+function ir() { const [r, u] = ruta(); if (r !== 'catalogo') paraMazo = ''; document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + r)); obs?.disconnect(); ({ coleccion: vColeccion, catalogo: vCatalogo, albumes: vAlbumes, mazos: vMazos, ajustes: vAjustes }[r] || vColeccion)(u); }
 const repintar = () => { const y = scrollY; if (ruta()[0] === 'catalogo') pintarCat(); else ir(); scrollTo(0, y); };
 const pintarFuente = () => { $('#fuente').innerHTML = ops(PR.fuentes.map((f) => [f.c, `${f.n} (${f.m === 'EUR' ? '€' : '$'})`]), fuente().c); };
 let espera; const luego = (f) => { clearTimeout(espera); espera = setTimeout(f, 220); };
@@ -471,7 +505,7 @@ let espera; const luego = (f) => { clearTimeout(espera); espera = setTimeout(f, 
 const ACC = {
   filtros: () => $('#ff').classList.toggle('ab'), cerrar: () => $('#ficha').close(), refrescar, manual, 'cambiar-version': cambiarVersion, limpiar: () => { ff = vacioF(); vCatalogo(); },
   'album-busqueda': async () => { const n = await preguntar('Guardar como álbum', 'El álbum tendrá un hueco por cada resultado de esta búsqueda y se actualizará con las cartas nuevas.', ff.q || 'Mi álbum'); if (!n) return; const a = { u: nuevoId(), n, tipo: 'busqueda', f: { ...ff } }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; },
-  'a-destino': async () => { const v = $('#adest').value; if (!v) return avisar('Elige un álbum o un mazo.'); destino = v; const u = v.slice(1); if (v[0] === 'a') { const a = albumes.find((x) => x.u === u); if (a.ids.includes(idDe(kVer))) return avisar('Ya está en ese álbum.'); a.ids.push(idDe(kVer)); await guardar('albumes'); avisar('Añadida a ' + a.n); } else { const m = mazos.find((x) => x.u === u); meter(m, kVer, 1, v[0]); await guardar('mazos'); avisar('Añadida a ' + m.n); } repintar(); },
+  'a-destino': async () => { const v = $('#adest').value; if (!v) return avisar('Elige un álbum o un mazo.'); destino = v; const u = v.slice(1); if (v[0] === 'a') { const a = albumes.find((x) => x.u === u); if (a.ids.includes(idDe(kVer))) return avisar('Ya está en ese álbum.'); a.ids.push(idDe(kVer)); await guardar('albumes'); avisar('Añadida a ' + a.n); } else { const m = mazos.find((x) => x.u === u); const s = sumar(m, kVer, 1, v[0]); if (!s.p) return avisar(s.no + '.'); await guardar('mazos'); const q = P(impDeK(s.k)); avisar(`Añadida a ${m.n}${q.i !== impDeK(kVer) ? ` con la versión que tienes: ${q.s.n} nº ${q.num}` : ''}.`); } repintar(); },
   sincronizar, 'copiar-clave': async () => { try { await navigator.clipboard.writeText(sinc.clave); avisar('Clave copiada. Pégala en Ajustes del otro dispositivo.'); } catch { avisar('Este navegador no deja copiar.'); } },
   desconectar: async () => { if (await preguntar('Desconectar este dispositivo', 'La colección se queda aquí, pero dejará de actualizarse con los demás.', null, 'Desconectar')) { sinc = null; clearTimeout(tSinc); await escribir('sinc', null); vAjustes(); } },
   'mas-otras': (b) => { const o = impDe[K.P.c[impDeK(kVer)]]; b.parentNode.innerHTML = o.map((x) => celda(K.P.o[x], { x: tengoI.get(x) ? '×' + tengoI.get(x) : 0, sub: `${esc(K.sets[K.P.s[x]].n)} ${esc(K.P.n[x])}` })).join(''); },
@@ -481,7 +515,8 @@ const ACC = {
   'borrar-album': async () => { const a = albumAct(); if (await preguntar('Eliminar álbum', `Se eliminará «${a.n}». Tus cartas siguen en la colección.`, null, 'Eliminar')) { albumes = albumes.filter((x) => x !== a); await guardar('albumes'); location.hash = 'albumes'; } },
   'ren-mazo': async () => { const m = mazoAct(), n = await preguntar('Cambiar nombre', '', m.n); if (n) { m.n = n; await guardar('mazos'); ir(); } },
   'borrar-mazo': async () => { const m = mazoAct(); if (await preguntar('Eliminar mazo', `Se eliminará «${m.n}».`, null, 'Eliminar')) { mazos = mazos.filter((x) => x !== m); await guardar('mazos'); location.hash = 'mazos'; } },
-  'buscar-mazo': () => { destino = 'm' + ruta()[1]; location.hash = 'catalogo'; avisar('Abre una carta y pulsa Añadir para meterla en el mazo.'); },
+  'buscar-mazo': () => { paraMazo = ruta()[1]; destino = 'm' + paraMazo; ff.tengo = ''; location.hash = 'catalogo'; avisar('Abre una carta y pulsa Añadir para meterla en el mazo.'); },
+  'soltar-mazo': () => { paraMazo = ''; vCatalogo(); }, 'ver-baneadas': () => verBaneadas(mazoAct()),
   pegar: () => abrir('<h1>Pegar una lista</h1><p>Una carta por línea, por ejemplo «4 Lightning Bolt» o «1 Sol Ring (C21) 263». Se admiten los apartados Commander, Deck y Sideboard.</p><form id="fl"><textarea name="t" aria-label="Lista" required></textarea><div class="acc"><button class="p">Añadir al mazo</button></div></form>'),
   copiar: async () => { const t = listaTexto(mazoAct()); try { await navigator.clipboard.writeText(t); avisar('Lista copiada.'); } catch { abrir(`<h1>Lista del mazo</h1><textarea readonly>${esc(t)}</textarea>`); } },
   exportar: () => bajar(`album-mtg-${hoy()}.json`, JSON.stringify({ app: 'album-mtg', v: 1, fecha: new Date().toISOString(), col: limpio(), albumes, mazos, aj }), 'application/json'),
@@ -493,7 +528,7 @@ document.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.a) return ACC[d.a](b); if (d.ver) return ficha(+d.ver); if (d.editar) return editar(d.editar); if (d.ir) return (location.hash = d.ir);
   if (d.pag) { pagA += +d.pag; return repintar(); }
-  if (d.mq) { const [q, n] = d.mq.split(',').map(Number), m = mazoAct(); m.c[q].n += n; if (m.c[q].n < 1) m.c.splice(q, 1); await guardar('mazos'); repintar(); }
+  if (d.mq) { const [q, n] = d.mq.split(',').map(Number), m = mazoAct(), x = m.c[q]; if (n > 0) { const s = sumar(m, kDe(x.id), n, x.z); if (!s.p) return avisar(s.no + '.'); } else if ((x.n += n) < 1) m.c.splice(q, 1); await guardar('mazos'); repintar(); }
 });
 document.addEventListener('input', (ev) => { const t = ev.target; if (t.id === 'cq') { fc.q = t.value; luego(pintarCol); } else if (t.dataset.f && t.tagName === 'INPUT') { ff[t.dataset.f] = t.type === 'checkbox' ? (t.checked ? '1' : '') : t.value; luego(pintarCat); } });
 document.addEventListener('change', async (ev) => {
@@ -502,7 +537,7 @@ document.addEventListener('change', async (ev) => {
   else if (t.dataset.f && t.tagName === 'SELECT') { ff[t.dataset.f] = t.value; pintarCat(); }
   else if ({ cset: 1, cfin: 1, cesp: 1, cord: 1, cmodo: 1 }[t.id]) { fc[t.id.slice(1)] = t.value; pintarCol(); }
   else if (t.id === 'amodo') { modoA = t.value; ir(); } else if (t.id === 'aacab') { albumAct().acab = t.checked; await guardar('albumes'); ir(); }
-  else if (t.id === 'mfor') { mazoAct().f = t.value; await guardar('mazos'); ir(); } else if (t.dataset.mz) { const m = mazoAct(), [x] = m.c.splice(+t.dataset.mz, 1), k = kDe(x.id); meter(m, k, x.n, t.value); await guardar('mazos'); repintar(); }
+  else if (t.id === 'mfor') { mazoAct().f = t.value; await guardar('mazos'); ir(); } else if (t.id === 'msolo' || t.id === 'mban') { mazoAct()[t.id.slice(1)] = t.id === 'mban' ? t.checked : !!t.value; await guardar('mazos'); repintar(); } else if (t.dataset.mz) { const m = mazoAct(), [x] = m.c.splice(+t.dataset.mz, 1), k = kDe(x.id); meter(m, k, x.n, t.value); await guardar('mazos'); repintar(); }
   else if (t.id === 'cambio') { aj.cambio = +t.value > 0 ? +t.value : 1.1; guardar('aj'); } else if (t.id === 'arch' && t.files[0]) { await importar(t.files[0]); t.value = ''; }
   else if (t.name === 'k' && t.form) { const s = t.form.fin, v = s.value; s.innerHTML = ops(acabados(+t.value).map((j) => [j, ACABADO[j]]), v); const im = $('.iz .im', $('#ficha')); if (im) im.innerHTML = foto(+t.value); }
 });
@@ -512,9 +547,9 @@ document.addEventListener('submit', async (ev) => {
   else if (f.id === 'fe') { const e = col.find((y) => y.u === f.dataset.u); Object.assign(e, leerForm(f), f.k ? refDe(+f.k.value) : { nombre: f.nombre.value.trim() }); if (f.foto?.files[0]) e.foto = await reducir(f.foto.files[0]); await guardarCol(); $('#ficha').close(); repintar(); avisar('Cambios guardados.'); }
   else if (f.id === 'fm') { col.push({ u: nuevoId(), ...leerForm(f), nombre: f.nombre.value.trim(), foto: await reducir(f.foto.files[0]), t: Date.now() }); await guardarCol(); $('#ficha').close(); repintar(); }
   else if (f.id === 'fal') { const s = f.set.value, n = f.n.value.trim() || (s ? K.sets[K.setDe.get(s)].n : 'Mi álbum'), a = { u: nuevoId(), n, tipo: s ? 'set' : 'libre', ...(s ? { set: s } : { ids: [] }) }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; }
-  else if (f.id === 'fma') { const m = { u: nuevoId(), n: f.n.value.trim(), f: f.f.value, c: [] }; mazos.push(m); await guardar('mazos'); location.hash = 'mazos-' + m.u; }
+  else if (f.id === 'fma') { const m = { u: nuevoId(), n: f.n.value.trim(), f: f.f.value, solo: !!f.solo.value, ban: f.ban.checked, c: [] }; mazos.push(m); await guardar('mazos'); location.hash = 'mazos-' + m.u; }
   else if (f.id === 'fs') { const c = f.clave.value.trim(); f.reset(); await conectar(c); }
-  else if (f.id === 'fl') { const m = mazoAct(), mal = pegarLista(m, f.t.value); await guardar('mazos'); ir(); if (mal.length) abrir(`<h1>Cartas no encontradas</h1><p>El resto se ha añadido al mazo.</p><ul>${mal.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`); else { $('#ficha').close(); avisar('Lista añadida.'); } }
+  else if (f.id === 'fl') { const m = mazoAct(), { mal, fuera } = pegarLista(m, f.t.value), ul = (t, l) => (l.length ? `<h2>${t}</h2><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''); await guardar('mazos'); ir(); if (mal.length + fuera.length) abrir(`<h1>Algunas cartas no han entrado</h1><p>El resto se ha añadido al mazo.</p>${ul('No encontradas', mal)}${ul('No permitidas en este mazo', fuera)}`); else { $('#ficha').close(); avisar('Lista añadida.'); } }
 });
 addEventListener('hashchange', () => { if ($('#ficha').open) $('#ficha').close(); ir(); scrollTo(0, 0); });
 (async () => {

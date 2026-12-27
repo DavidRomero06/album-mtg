@@ -9,3 +9,4 @@ Colección, álbumes, mazos y precios de Magic: The Gathering. Página estática
 - `.github/workflows/publicar.yml`: rehace el catálogo cada día y publica `web/` en GitHub Pages.
 - Prueba de sincronización: `node pruebas/sinc.mjs CARPETA` (una copia de `web/` con datos ficticios).
 - Pruebas: `node pruebas/muestra.mjs D && node construir/catalogo.mjs D datos && node construir/empaquetar.mjs a.html datos && node pruebas/app.mjs a.html` (requiere Playwright).
+- Baneadas: salen de las legalidades de Scryfall al construir el catálogo (un bit por formato en la posición 7 de cada carta), así que se renuevan con él cada día.

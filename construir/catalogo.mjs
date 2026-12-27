@@ -33,7 +33,8 @@ function lineas(f) {
 }
 
 export const FORMATOS = ['standard', 'pioneer', 'modern', 'legacy', 'vintage', 'commander', 'pauper', 'brawl', 'historic', 'premodern', 'oldschool', 'timeless'];
-const FORMA = 2; // súbelo al cambiar los campos del catálogo, para que los dispositivos vuelvan a descargarlo
+const FORMA = 3; // súbelo al cambiar los campos del catálogo, para que los dispositivos vuelvan a descargarlo
+const LEGAL = 5, RESTR = 6, BAN = 7; // posiciones en cada carta: un bit por formato
 const RAREZA = { common: 'c', uncommon: 'u', rare: 'r', mythic: 'm', special: 's', bonus: 'b' };
 const interno = () => { const m = new Map(), l = []; return { l, id: (v) => { let i = m.get(v); if (i === undefined) { i = l.length; l.push(v); m.set(v, i); } return i; } }; };
 
@@ -88,10 +89,11 @@ async function main() {
     let ci = cartaIdx.get(clave);
     if (ci === undefined) {
       ci = cartas.length; cartaIdx.set(clave, ci);
-      let leg = 0, res = 0;
-      FORMATOS.forEach((f, i) => { const v = c.legalities?.[f]; if (v === 'legal' || v === 'restricted') leg |= 1 << i; if (v === 'restricted') res |= 1 << i; });
-      cartas.push([c.name, c.type_line || caras.map((x) => x.type_line).filter(Boolean).join(' // '), (c.color_identity || []).join(''), c.cmc ?? caras[0]?.cmc ?? 0, c.mana_cost ?? caras.map((x) => x.mana_cost).filter(Boolean).join(' // '), leg, res]);
+      cartas.push([c.name, c.type_line || caras.map((x) => x.type_line).filter(Boolean).join(' // '), (c.color_identity || []).join(''), c.cmc ?? caras[0]?.cmc ?? 0, c.mana_cost ?? caras.map((x) => x.mana_cost).filter(Boolean).join(' // '), 0, 0, 0]);
     }
+    // En Old School la legalidad depende de la impresión: la carta vale si vale alguna de ellas.
+    const ca = cartas[ci];
+    FORMATOS.forEach((f, i) => { const v = c.legalities?.[f], b = 1 << i; if (v === 'legal' || v === 'restricted') ca[LEGAL] |= b; if (v === 'restricted') ca[RESTR] |= b; if (v === 'banned') ca[BAN] |= b; });
     if (!setIdx.has(c.set)) { setIdx.set(c.set, sets.length); sets.push({ c: c.set, n: c.set_name, d: c.released_at, t: c.set_type, g: c.digital ? 1 : 0, p: '', i: c.set }); }
     const impreso = c.printed_name || caras.map((x) => x.printed_name).filter(Boolean).join(' // ');
     const fin = (c.finishes || []).reduce((m, f) => m | ({ nonfoil: 1, foil: 2, etched: 4 }[f] || 0), 0) || 1;
@@ -166,12 +168,15 @@ async function main() {
     }
   } catch (e) { if (process.env.ESTRICTO) throw e; console.warn('AVISO: sin precios de MTGJSON:', e.message); }
 
+  // Si Scryfall cambiara la forma de dar las legalidades, mejor no publicar que dar por buenas todas las cartas.
+  const baneadas = FORMATOS.map((_, i) => cartas.filter((c) => c[BAN] & (1 << i)).length);
+  if (process.env.ESTRICTO) for (const f of ['modern', 'legacy', 'commander']) if (!baneadas[FORMATOS.indexOf(f)]) throw new Error('Sin cartas baneadas en ' + f);
   const catalogo = { v: 1, creado: todo.updated_at, objetos, formatos: FORMATOS, sets, cartas, artistas: artistas.l, etiq: etiq.l, nombres: nombres.l, idiomas: idiomas.l, fechas: fechas.l, P, L };
   const precios = { creado: todo.updated_at, fechaMj, fuentes: Object.keys(precio).map((c) => ({ c, n: FUENTES[c][0], m: FUENTES[c][1] })), p: precio };
   const gz = (n, d) => { const b = zlib.gzipSync(d, { level: 9 }); fs.writeFileSync(path.join(SALIDA, n), b); return b.length; };
   const tam = [gz('catalogo.json.gz', JSON.stringify(catalogo)), gz('precios.json.gz', JSON.stringify(precios)), gz('ids.bin.gz', ids)];
   fs.writeFileSync(path.join(SALIDA, 'version.json'), JSON.stringify({ v: `${todo.updated_at}_${fechaMj}_${FORMA}` }));
-  console.log(JSON.stringify({ objetos, impresiones: lista.length, cartas: cartas.length, ediciones: sets.length, idiomas: idiomas.l, bytes: tam,
+  console.log(JSON.stringify({ objetos, impresiones: lista.length, cartas: cartas.length, ediciones: sets.length, idiomas: idiomas.l, bytes: tam, baneadas: Object.fromEntries(FORMATOS.map((f, i) => [f, baneadas[i]])),
     conPrecio: Object.fromEntries(Object.entries(precio).map(([f, t]) => [f, t[0].filter((_, i) => t[0][i] || t[1][i] || t[2][i]).length])) }, null, 1));
 }
 main().catch((e) => { console.error(e); process.exit(1); });

@@ -12,6 +12,7 @@ c('Reversible', 'bbb', '3', { oracle_id: undefined, type_line: undefined, cmc: u
 c('Solo Digital', 'ddd', '1', { digital: true });
 const gemela = { illustration_id: 'dibujo-gemela', langs: { en: null, es: 'Vigía de Prueba' } };
 c('Vigía Gemela', 'aaa', '72', gemela); c('Vigía Gemela', 'plst', 'AAA-72', { ...gemela, langs: { en: null }, finishes: ['nonfoil'] }); c('Vigía Gemela', 'bbb', '40', { ...gemela, langs: { en: null } });
+c('Prohibida', 'bbb', '4', { legalities: { ...leg, commander: 'banned', vintage: 'banned' } });
 for (let i = 3; i <= 30; i++) c('Carta ' + i, 'aaa', String(i));
 const w = (n, v) => fs.writeFileSync(`${d}/${n}`, v);
 w('all-cards.json', '[\n' + o.map((x) => JSON.stringify(x)).join(',\n') + '\n]');
