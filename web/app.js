@@ -423,7 +423,7 @@ const listaTexto = (m) => [['c', 'Commander'], ['m', 'Deck'], ['s', 'Sideboard']
 /* ---------- Sincronización entre dispositivos (Firestore) ---------- */
 // Cada elemento lleva su fecha de cambio (m); al unir dos dispositivos gana el cambio más reciente de cada uno y los borrados se recuerdan en `quitados`.
 // Solo viajan los elementos cambiados: `sinc.desde` marca hasta dónde se ha leído y `subido` la última versión de cada elemento que ya está en la nube.
-const PROYECTO = ''; // identificador del proyecto de Firebase; no es secreto, el acceso lo limita firestore.rules
+const PROYECTO = 'album-mtg'; // identificador del proyecto de Firebase; no es secreto, el acceso lo limita firestore.rules
 const DOCS = `projects/${PROYECTO}/databases/(default)/documents`, FS = 'https://firestore.googleapis.com/v1/' + DOCS;
 let quitados = {}, sinc = null, subido = {}, previo = {}, estadoS = '', tSinc, enCurso = false, otra = false;
 // Todo lo que se guarda pasa por aquí: para sincronizar algo nuevo basta con añadirlo a listaDe y ponDe.
