@@ -16,8 +16,8 @@ const etq = (t) => ETIQ[t] || (t.startsWith('luces_') ? 'Luces ' + t.slice(6) : 
 const bd = new Promise((ok, mal) => { const r = indexedDB.open('album-mtg', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
 const leer = async (k) => { const b = await bd; return new Promise((ok, mal) => { const r = b.transaction('d').objectStore('d').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); }); };
 const escribir = async (k, v) => { const b = await bd; return new Promise((ok, mal) => { const t = b.transaction('d', 'readwrite'); t.objectStore('d').put(v, k); t.oncomplete = ok; t.onerror = t.onabort = () => mal(t.error); }); };
-let col = [], albumes = [], mazos = [], aj = { fuente: 'cardmarket', cambio: 1.1 }, vivos = {};
-const guardar = (...ks) => { for (const k of ks) if (k === 'albumes' || k === 'mazos') sellar(k); return Promise.all(ks.map((k) => escribir(k, { col, albumes, mazos, aj, vivos }[k]))).catch((e) => avisar('No se ha podido guardar: ' + e.message)); };
+let col = [], albumes = [], mazos = [], peticiones = [], aj = { fuente: 'cardmarket', cambio: 1.1 }, vivos = {};
+const guardar = (...ks) => { for (const k of ks) if (k === 'albumes' || k === 'mazos' || k === 'peticiones') sellar(k); return Promise.all(ks.map((k) => escribir(k, { col, albumes, mazos, peticiones, aj, vivos }[k]))).catch((e) => avisar('No se ha podido guardar: ' + e.message)); };
 
 /* ---------- Catálogo ---------- */
 let K, PR, IDS, DV, nCartas, impDe, busq, porIdCache = new Map();
@@ -76,7 +76,7 @@ const nomIdioma = (k) => IDIOMA[idioma(k)] || idioma(k);
 const impreso = (k) => K.nombres[K.L.n[k]];
 const mascara = (k) => +K.L.f[k];
 const acabados = (k) => [0, 1, 2].filter((j) => mascara(k) & (1 << j));
-function url(k, cara = 'front', t = 'normal') { if (K.L.i[k] === '0') k = K.P.o[impDeK(k)]; if (K.L.i[k] === '0') return ''; const id = idDe(k); return `https://cards.scryfall.io/${t}/${cara}/${id[0]}/${id[1]}/${id}.jpg`; }
+function url(k, cara = 'front', t = 'normal') { if (K.L.i[k] === '0') k = K.P.o[impDeK(k)]; if (K.L.i[k] === '0') return peticiones.find((p) => p.foto && respuestas.some((r) => r.p === p.u && r.id === idDe(k)))?.foto || ''; const id = idDe(k); return `https://cards.scryfall.io/${t}/${cara}/${id[0]}/${id[1]}/${id}.jpg`; }
 const foto = (k, t) => { const u = url(k, 'front', t), n = P(impDeK(k)).nombre; return `<i${u ? '' : ' style="display:grid"'}>${esc(n)}</i>` + (u ? `<img loading="lazy" src="${u}" alt="${esc(n)}" style="position:relative">` : ''); };
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') { const i = e.target.previousElementSibling; if (i) i.style.display = 'grid'; e.target.remove(); } }, true);
 
@@ -201,7 +201,7 @@ const TIPOS = [['creature', 'Criatura'], ['instant', 'Instantáneo'], ['sorcery'
 function vCatalogo() {
   const te = new Map(); K.etiq.forEach((e) => e.split(' ').forEach((t) => t && !t.startsWith('luces_') && te.set(t, etq(t))));
   const f = ff;
-  $('#vista').innerHTML = `<h1>Catálogo</h1><p class="nota">${K.nP.toLocaleString('es-ES')} impresiones distintas de ${K.cartas.length.toLocaleString('es-ES')} cartas, ${K.objetos.toLocaleString('es-ES')} contando cada idioma, en ${K.sets.length} ediciones.</p>
+  $('#vista').innerHTML = `<h1>Catálogo</h1><p class="nota">${K.nP.toLocaleString('es-ES')} impresiones distintas de ${K.cartas.length.toLocaleString('es-ES')} cartas, ${K.objetos.toLocaleString('es-ES')} contando cada idioma, en ${K.sets.length} ediciones. <a href="#faltan">¿No encuentras una carta? Súbela</a></p>
   <div class="filtros" id="ff"><input type="search" id="q" data-f="q" placeholder="Nombre en cualquier idioma" value="${esc(f.q)}"><button class="mf" data-a="filtros">Filtros</button><select data-f="set" aria-label="Edición">${opSets(f.set, 'Todas las ediciones')}</select><select data-f="idi" aria-label="Idioma">${ops(K.idiomas.map((x) => [x, IDIOMA[x] || x]), f.idi, 'Cualquier idioma')}</select><select data-f="fin" aria-label="Acabado">${ops(ACABADO.map((a, i) => [i, a]), f.fin, 'Cualquier acabado')}</select><select data-f="etq" aria-label="Versión">${ops([...te].sort((a, b) => a[1].localeCompare(b[1])), f.etq, 'Cualquier versión')}</select><select data-f="rar" aria-label="Rareza">${ops(Object.entries(RAREZA), f.rar, 'Cualquier rareza')}</select><select data-f="col" aria-label="Color">${ops([['W', 'Blanco'], ['U', 'Azul'], ['B', 'Negro'], ['R', 'Rojo'], ['G', 'Verde'], ['M', 'Multicolor'], ['X', 'Incoloro']], f.col, 'Cualquier color')}</select><select data-f="tipo" aria-label="Tipo">${ops(TIPOS, f.tipo, 'Cualquier tipo')}</select><input data-f="art" placeholder="Artista" aria-label="Artista" value="${esc(f.art)}"><select data-f="tengo" aria-label="En mi colección">${ops([['si', 'Las que tengo'], ['no', 'Las que me faltan']], f.tengo, 'Las tenga o no')}</select>
   <label class="chk"><input type="checkbox" data-f="todas"${f.todas ? ' checked' : ''}> Todas las versiones</label><label class="chk"><input type="checkbox" data-f="dig"${f.dig ? ' checked' : ''}> Incluir solo digitales</label><button data-a="limpiar">Quitar filtros</button><button data-a="album-busqueda">Guardar como álbum</button></div><p class="nota" id="cuenta"></p><div id="res"><div class="rej"></div></div>`;
   pintarCat();
@@ -326,7 +326,7 @@ const listaTexto = (m) => [['c', 'Commander'], ['m', 'Deck'], ['s', 'Sideboard']
 // Cada elemento lleva su fecha de cambio (m); al unir dos dispositivos gana el cambio más reciente de cada uno y los borrados se recuerdan en `quitados`.
 const REPO = 'album-mtg-datos', FICH = 'coleccion.json.gz', GH = 'https://api.github.com';
 let quitados = {}, sinc = null, previo = {}, estadoS = '', tSinc, enCurso = false, otra = false;
-const listaDe = { col: () => col, albumes: () => albumes, mazos: () => mazos };
+const listaDe = { col: () => col, albumes: () => albumes, mazos: () => mazos, peticiones: () => peticiones };
 const texto = (o) => { const { k, i, m, ...e } = o; return JSON.stringify(Object.fromEntries(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1)))); };
 const recordar = (c) => { previo[c] = new Map(listaDe[c]().map((e) => [e.u, texto(e)])); };
 function sellar(c) {
@@ -336,13 +336,13 @@ function sellar(c) {
   previo[c] = n; escribir('quitados', quitados).catch(() => {}); programar();
 }
 function unir(a, b, q) { const r = new Map(); for (const e of [...a, ...b]) { const v = r.get(e.u); if (!v || (e.m || 0) > (v.m || 0)) r.set(e.u, e); } return [...r.values()].filter((e) => !(q[e.u] >= (e.m || 0))); }
-const instantanea = () => ({ v: 1, col: limpio(), albumes, mazos, quitados });
-const huella = (d) => JSON.stringify([...['col', 'albumes', 'mazos'].map((c) => (d[c] || []).map((e) => [e.u, e.m || 0]).sort()), Object.entries(d.quitados || {}).sort()]);
+const instantanea = () => ({ v: 1, col: limpio(), albumes, mazos, peticiones, quitados });
+const huella = (d) => JSON.stringify([...Object.keys(listaDe).map((c) => (d[c] || []).map((e) => [e.u, e.m || 0]).sort()), Object.entries(d.quitados || {}).sort()]);
 async function gh(ruta, op = {}) { return fetch(GH + ruta, { cache: 'no-store', ...op, headers: { Accept: 'application/vnd.github+json', ...op.headers, Authorization: 'Bearer ' + sinc.clave } }); }
 const aB64 = async (d) => { const u = new Uint8Array(await new Response(new Blob([JSON.stringify(d)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
 const falloGh = (r) => new Error(r.status === 401 ? 'la clave no es válida o ha caducado' : r.status === 403 ? 'la clave no tiene permiso para guardar en ' + REPO : 'GitHub respondió ' + r.status);
 async function remoto() {
-  const r = await gh(`/repos/${sinc.login}/${REPO}/contents/${FICH}`); if (r.status === 404) return { sha: undefined, d: { col: [], albumes: [], mazos: [], quitados: {} } }; if (!r.ok) throw falloGh(r);
+  const r = await gh(`/repos/${sinc.login}/${REPO}/contents/${FICH}`); if (r.status === 404) return { sha: undefined, d: { quitados: {} } }; if (!r.ok) throw falloGh(r);
   const { sha } = await r.json(), b = await gh(`/repos/${sinc.login}/${REPO}/git/blobs/${sha}`, { headers: { Accept: 'application/vnd.github.raw+json' } }); if (!b.ok) throw falloGh(b);
   return { sha, d: await new Response(b.body.pipeThrough(new DecompressionStream('gzip'))).json() };
 }
@@ -356,9 +356,9 @@ async function sincronizar() {
       if ($('#ficha').open) { programar(3000); return; }
       const antes = huella(instantanea());
       for (const [u, t] of Object.entries(d.quitados || {})) quitados[u] = Math.max(quitados[u] || 0, t);
-      col = unir(col, d.col || [], quitados); albumes = unir(albumes, d.albumes || [], quitados); mazos = unir(mazos, d.mazos || [], quitados);
+      col = unir(col, d.col || [], quitados); albumes = unir(albumes, d.albumes || [], quitados); mazos = unir(mazos, d.mazos || [], quitados); peticiones = unir(peticiones, d.peticiones || [], quitados);
       const ya = huella(instantanea());
-      if (ya !== antes) { enlazar(); ['col', 'albumes', 'mazos'].forEach(recordar); await Promise.all([escribir('col', limpio()), escribir('albumes', albumes), escribir('mazos', mazos), escribir('quitados', quitados)]); if (!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) repintar(); }
+      if (ya !== antes) { enlazar(); Object.keys(listaDe).forEach(recordar); pintarNavAvisos(); await Promise.all([escribir('col', limpio()), escribir('albumes', albumes), escribir('mazos', mazos), escribir('peticiones', peticiones), escribir('quitados', quitados)]); if (!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) repintar(); }
       if (ya === huella(d)) break;
       const r = await gh(`/repos/${sinc.login}/${REPO}/contents/${FICH}`, { method: 'PUT', body: JSON.stringify({ message: 'Actualizar colección', content: await aB64(instantanea()), ...(sha ? { sha } : {}) }) });
       if (r.ok) break; if ((r.status !== 409 && r.status !== 422) || n > 3) throw falloGh(r);
@@ -392,15 +392,15 @@ async function importar(f) {
   try {
     const d = JSON.parse(await f.text()); if (d.app !== 'album-mtg' || !Array.isArray(d.col)) throw new Error('no es una copia de Álbum MTG');
     if (col.length && !(await preguntar('Cargar copia', `Se sustituirá lo que hay en este dispositivo (${col.length} entradas) por la copia (${d.col.length} entradas).`, null, 'Sustituir'))) return;
-    col = d.col; albumes = d.albumes || []; mazos = d.mazos || []; aj = { ...aj, ...d.aj }; enlazar(); await guardarCol(); await guardar('albumes', 'mazos', 'aj'); pintarFuente(); avisar('Copia cargada.'); ir();
+    col = d.col; albumes = d.albumes || []; mazos = d.mazos || []; peticiones = d.peticiones || []; aj = { ...aj, ...d.aj }; enlazar(); await guardarCol(); await guardar('albumes', 'mazos', 'peticiones', 'aj'); pintarFuente(); avisar('Copia cargada.'); ir();
   } catch (e) { avisar('No se ha podido cargar: ' + e.message); }
 }
 function preguntar(t, x, v, ok = 'Aceptar') { return new Promise((res) => { abrir(`<h1>${esc(t)}</h1>${x ? `<p>${esc(x)}</p>` : ''}<form id="fp">${v !== null ? `<input name="v" aria-label="${esc(t)}" value="${esc(v)}" required style="width:100%">` : ''}<div class="acc"><button class="p">${esc(ok)}</button><button type="button" data-a="cerrar">Cancelar</button></div></form>`); const d = $('#ficha'); let r = false; $('#fp').onsubmit = (e) => { e.preventDefault(); e.stopPropagation(); r = v !== null ? $('#fp').v.value.trim() : true; d.close(); }; d.addEventListener('close', () => res(r), { once: true }); }); }
 
 /* ---------- Navegación y eventos ---------- */
 const ruta = () => { const [a, ...b] = (location.hash.slice(1) || 'coleccion').split('-'); return [a, b.join('-')]; };
-function ir() { const [r, u] = ruta(); document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + r)); obs?.disconnect(); ({ coleccion: vColeccion, catalogo: vCatalogo, albumes: vAlbumes, mazos: vMazos, ajustes: vAjustes }[r] || vColeccion)(u); }
-const repintar = () => { const y = scrollY; if (ruta()[0] === 'catalogo') pintarCat(); else ir(); scrollTo(0, y); };
+function ir() { const [r, u] = ruta(); document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === '#' + r)); obs?.disconnect(); ({ coleccion: vColeccion, catalogo: vCatalogo, albumes: vAlbumes, mazos: vMazos, faltan: vFaltan, avisos: vAvisos, ajustes: vAjustes }[r] || vColeccion)(u); }
+const repintar = () => { if ($('#fpet')?.nombre.value) return; const y = scrollY; if (ruta()[0] === 'catalogo') pintarCat(); else ir(); scrollTo(0, y); };
 const pintarFuente = () => { $('#fuente').innerHTML = ops(PR.fuentes.map((f) => [f.c, `${f.n} (${f.m === 'EUR' ? '€' : '$'})`]), fuente().c); };
 let espera; const luego = (f) => { clearTimeout(espera); espera = setTimeout(f, 220); };
 
@@ -420,7 +420,7 @@ const ACC = {
   'buscar-mazo': () => { destino = 'm' + ruta()[1]; location.hash = 'catalogo'; avisar('Abre una carta y pulsa Añadir para meterla en el mazo.'); },
   pegar: () => abrir('<h1>Pegar una lista</h1><p>Una carta por línea, por ejemplo «4 Lightning Bolt» o «1 Sol Ring (C21) 263». Se admiten los apartados Commander, Deck y Sideboard.</p><form id="fl"><textarea name="t" aria-label="Lista" required></textarea><div class="acc"><button class="p">Añadir al mazo</button></div></form>'),
   copiar: async () => { const t = listaTexto(mazoAct()); try { await navigator.clipboard.writeText(t); avisar('Lista copiada.'); } catch { abrir(`<h1>Lista del mazo</h1><textarea readonly>${esc(t)}</textarea>`); } },
-  exportar: () => bajar(`album-mtg-${hoy()}.json`, JSON.stringify({ app: 'album-mtg', v: 1, fecha: new Date().toISOString(), col: limpio(), albumes, mazos, aj }), 'application/json'),
+  exportar: () => bajar(`album-mtg-${hoy()}.json`, JSON.stringify({ app: 'album-mtg', v: 1, fecha: new Date().toISOString(), col: limpio(), albumes, mazos, peticiones, aj }), 'application/json'),
   importar: () => $('#arch').click(),
   csv: () => { const q = (v) => { v = String(v ?? ''); if (/^[=+@\-\t]/.test(v)) v = "'" + v; return `"${v.replaceAll('"', '""')}"`; }; bajar(`coleccion-${hoy()}.csv`, '\ufeff' + [['Cantidad', 'Nombre', 'Edición', 'Número', 'Idioma', 'Acabado', 'Estado', 'Firmada', 'Firmante', 'Alterada', 'Prueba de artista', 'Error', 'Serie', 'Gradeo', 'Notas', `Precio ${fuente().n} (${fuente().m})`, 'Scryfall ID'], ...col.map((e) => [e.n, e.nombre, e.set, e.num, e.idi, ACABADO[e.fin], e.est, e.firma ? 'sí' : '', e.firmante, e.alter ? 'sí' : '', e.prueba ? 'sí' : '', e.error, e.serie, e.grad, e.notas, valor(e) / 100, e.id])].map((l) => l.map(q).join(',')).join('\r\n'), 'text/csv'); },
 };
@@ -455,8 +455,8 @@ document.addEventListener('submit', async (ev) => {
 addEventListener('hashchange', () => { if ($('#ficha').open) $('#ficha').close(); ir(); scrollTo(0, 0); });
 (async () => {
   try {
-    await cargar(); col = (await leer('col')) || []; albumes = (await leer('albumes')) || []; mazos = (await leer('mazos')) || []; aj = { ...aj, ...(await leer('aj')) }; vivos = (await leer('vivos')) || {};
-    quitados = (await leer('quitados')) || {}; sinc = (await leer('sinc')) || null; for (const e of [...col, ...albumes, ...mazos]) e.m ||= e.t || 1; ['col', 'albumes', 'mazos'].forEach(recordar);
-    enlazar(); pintarFuente(); ir(); sincronizar(); document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); else if (tSinc) sincronizar(); }); addEventListener('online', () => sincronizar()); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+    await cargar(); col = (await leer('col')) || []; albumes = (await leer('albumes')) || []; mazos = (await leer('mazos')) || []; peticiones = (await leer('peticiones')) || []; aj = { ...aj, ...(await leer('aj')) }; vivos = (await leer('vivos')) || {};
+    quitados = (await leer('quitados')) || {}; sinc = (await leer('sinc')) || null; for (const e of [...col, ...albumes, ...mazos, ...peticiones]) e.m ||= e.t || 1; Object.keys(listaDe).forEach(recordar);
+    enlazar(); pintarFuente(); ir(); cargarAvisos(); sincronizar(); document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); else if (tSinc) sincronizar(); }); addEventListener('online', () => sincronizar()); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
   } catch (e) { console.error(e); $('#vista').innerHTML = `<p class="vacio">No se ha podido abrir el catálogo: ${esc(e.message)}</p>`; }
 })();

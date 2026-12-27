@@ -2,7 +2,8 @@
 import fs from 'node:fs'; import zlib from 'node:zlib';
 const D = process.argv[2] || 'descargas', S = process.argv[3] || 'web/datos';
 const K = JSON.parse(zlib.gunzipSync(fs.readFileSync(S + '/catalogo.json.gz'))), ids = zlib.gunzipSync(fs.readFileSync(S + '/ids.bin.gz'));
-const n = {}; K.P.s.forEach((s) => (n[K.sets[s].c] = (n[K.sets[s].c] || 0) + 1));
+const propias = new Set(JSON.parse(fs.readFileSync(process.env.ANADIDAS || 'cartas/anadidas.json')).map((c) => c.id.replaceAll('-', ''))); // las añadidas a mano no cuentan en el recuento oficial
+const n = {}; K.P.s.forEach((s, i) => propias.has(ids.toString('hex', K.P.o[i] * 16, K.P.o[i] * 16 + 16)) || (n[K.sets[s].c] = (n[K.sets[s].c] || 0) + 1));
 const sets = JSON.parse(fs.readFileSync(D + '/sets.json')).data, mal = sets.filter((s) => s.card_count !== (n[s.code] || 0)).map((s) => [s.code, s.card_count, n[s.code] || 0]);
 const nuestro = new Set(); for (let i = 0; i < ids.length; i += 16) nuestro.add(ids.toString('hex', i, i + 16));
 const mj = new Set(); for (const f of ['cardIdentifiers', 'tokenIdentifiers']) { const l = fs.readFileSync(`${D}/${f}.csv`, 'utf8').split(/\r?\n/), c = l[0].split(',').indexOf('scryfallId'); for (const x of l.slice(1)) { const v = [...x.matchAll(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)][c]?.[1].replaceAll('"', '').replaceAll('-', ''); if (v?.length === 32) mj.add(v); } }

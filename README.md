@@ -8,3 +8,4 @@ Colección, álbumes, mazos y precios de Magic: The Gathering. Página estática
 - `.github/workflows/publicar.yml`: rehace el catálogo cada día y publica `web/` en GitHub Pages.
 - Prueba de sincronización: `node pruebas/sinc.mjs CARPETA` (una copia de `web/` con datos ficticios).
 - Pruebas: `node pruebas/muestra.mjs D && node construir/catalogo.mjs D datos && node construir/empaquetar.mjs a.html datos && node pruebas/app.mjs a.html` (requiere Playwright).
+- Cartas que faltan: `cartas/anadidas.json` (añadidas a mano) y `web/avisos.json` (respuestas), según [cartas/REVISION.md](cartas/REVISION.md). Prueba: `node pruebas/faltan.mjs CARPETA`.
