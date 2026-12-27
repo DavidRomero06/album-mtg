@@ -14,9 +14,10 @@ const gemela = { illustration_id: 'dibujo-gemela', langs: { en: null, es: 'Vigí
 c('Vigía Gemela', 'aaa', '72', gemela); c('Vigía Gemela', 'plst', 'AAA-72', { ...gemela, langs: { en: null }, finishes: ['nonfoil'] }); c('Vigía Gemela', 'bbb', '40', { ...gemela, langs: { en: null } });
 c('Prohibida', 'bbb', '4', { legalities: { ...leg, commander: 'banned', vintage: 'banned' } });
 for (let i = 3; i <= 30; i++) c('Carta ' + i, 'aaa', String(i));
+c('Carta 7', 'taaa', '1'); c('Carta 8', 'aac', '1'); c('Carta 9', 'taac', '1'); c('Carta 10', 'yaaa', '1', { digital: true }); // subediciones de aaa
 const w = (n, v) => fs.writeFileSync(`${d}/${n}`, v);
 w('all-cards.json', '[\n' + o.map((x) => JSON.stringify(x)).join(',\n') + '\n]');
 w('bulk.json', JSON.stringify({ data: [{ type: 'all_cards', updated_at: '2026-12-26T10:00:00Z', download_uri: 'x' }] }));
-w('sets.json', JSON.stringify({ data: ['aaa', 'bbb', 'ddd', 'plst'].map((s, i) => ({ code: s, icon_svg_uri: `https://x/sets/${s === 'plst' ? 'planeswalker' : s}.svg?1`, name: 'Edición ' + s, released_at: `202${i}-01-01`, set_type: 'expansion', digital: s === 'ddd' })) }));
+w('sets.json', JSON.stringify({ data: ['aaa', 'bbb', 'ddd', 'plst'].map((s, i) => ({ code: s, icon_svg_uri: `https://x/sets/${s === 'plst' ? 'planeswalker' : s}.svg?1`, name: 'Edición ' + s, released_at: `202${i}-01-01`, set_type: 'expansion', digital: s === 'ddd' })).concat([['taaa', 'token', 'aaa'], ['aac', 'commander', 'aaa'], ['taac', 'token', 'aac'], ['yaaa', 'alchemy', 'aaa']].map(([code, set_type, parent_set_code]) => ({ code, set_type, parent_set_code, name: 'Edición ' + code, released_at: '2020-01-01', digital: code === 'yaaa' }))) }));
 w('cardIdentifiers.csv', `cardKingdomId,scryfallId,uuid\n1,${id('aaa1en')},u1\n"2,3",${id('bbb10★en')},u2\n`); w('tokenIdentifiers.csv', 'scryfallId,uuid\n');
 w('precios.json.gz', JSON.stringify({ meta: { date: '2026-12-26' }, data: { u1: { paper: { cardkingdom: { retail: { normal: { '2026-12-26': 3.49 } } } } }, u2: { paper: { cardkingdom: { retail: { etched: { '2026-12-26': 120 } } } } } } }));
