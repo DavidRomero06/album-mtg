@@ -13,6 +13,7 @@ await p.fill('#q', 'relampago'); await p.waitForTimeout(400); assert.equal(await
 await p.click('#res .c'); assert.equal(await p.locator('#otras .c').count(), 3); await p.click('#otras .c:has-text("Edición aaa")');
 // 3 iguales se suman; la firmada va aparte
 const add = async (o) => { for (const [k, v] of Object.entries(o)) typeof v === 'boolean' ? await p.check(`#fa [name=${k}]`) : /^(k|fin|est)$/.test(k) ? await p.selectOption(`#fa [name=${k}]`, v) : await p.fill(`#fa [name=${k}]`, v); await p.click('#fa button.p'); await p.waitForTimeout(150); };
+assert.equal(await p.inputValue('#fa [name=est]'), 'EX'); assert.equal(await p.inputValue('#fa [readonly]'), '1'); assert.equal(await p.locator('#fa [name=serie]').count(), 0);
 await add({ n: '2' }); await add({}); await add({ firma: true, firmante: 'Artista Uno', manual: '20' }); await add({ fin: '1', k: { label: 'Español' } });
 await p.click('[data-a=cerrar]'); await h('coleccion'); assert.equal(await p.locator('#res .c').count(), 3); eq(await tot(), '28,50 €');
 if (cap) await p.screenshot({ path: cap + '/coleccion.png' });
@@ -27,7 +28,15 @@ await p.click('#res .c:has-text("×3")'); await p.click('[data-a=separar]'); awa
 assert.equal(await p.locator('#res .c').count(), 4); eq(await tot(), '28,50 €');
 await p.selectOption('#fuente', 'cardkingdom'); await p.waitForTimeout(150); eq(await tot(), '32,47 US$'); // 3×3,49 + 20€×1,1 ; foil sin precio
 await p.selectOption('#fuente', 'cardmarket');
-// álbumes
+// álbum de edición creado solo: por número y, dentro, básica, una modificación, dos o más
+await h('albumes'); assert.equal(await p.locator('.lista a').count(), 2); await p.click('.lista a:has-text("Edición aaa")'); await p.waitForTimeout(150); assert.equal(await p.inputValue('#amodo'), 'hoja');
+const subs = () => p.locator('#res .c .s').allTextContents(), previas = await subs(); assert.equal(previas.length, 4); assert.match(previas[0], /^1 · Normal · Excellent$|^1 · Normal · EX$/); if (cap) await p.screenshot({ path: cap + '/album-edicion.png' });
+await p.evaluate(async () => { const i = impSet[K.setDe.get('aaa')], mk = (q, x) => col.push({ u: nuevoId(), n: 1, fin: 0, est: 'EX', ...x, ...refDe(K.P.o[i[q]]) }); mk(9, {}); mk(1, { fin: 1, firma: true }); mk(1, { firma: true }); mk(1, { fin: 1 }); mk(1, {}); await guardarCol(); ir(); });
+assert.deepEqual((await subs()).slice(4), ['2 · Normal · EX', '2 · Normal · EX · Firmada', '2 · Foil · EX', '2 · Foil · EX · Firmada', '10 · Normal · EX']);
+await p.selectOption('#amodo', 'faltan'); await p.waitForTimeout(150); assert.equal(await p.locator('#res .falta').count(), 28); assert.equal(await p.locator('#res .c').count(), 28); await p.selectOption('#amodo', 'hoja');
+await p.evaluate(async () => { col.splice(-5); await guardarCol(); });
+// si se borra, se vuelve a crear al añadir otra carta de la edición; el botón crea los que falten
+await h('albumes'); await p.click('.lista a:has-text("Edición aaa")'); await p.waitForTimeout(150); await p.click('[data-a=borrar-album]'); await p.click('#fp button.p'); await p.waitForTimeout(200); assert.equal(await p.locator('.lista a').count(), 1); await p.click('[data-a=albumes-ed]'); await p.waitForTimeout(150); assert.equal(await p.locator('.lista a').count(), 2);
 await h('albumes'); await p.selectOption('#fal select', 'aaa'); await p.click('#fal button'); await p.waitForTimeout(200); assert.match(await p.textContent('.nota'), /1 de 31/); assert.equal(await p.locator('.pag .c').count(), 9);
 await p.click('[data-pag="1"]'); assert.match(await p.textContent('#res'), /Hoja 2 de 4/); if (cap) await p.screenshot({ path: cap + '/album.png' });
 await h('albumes'); await p.fill('#fal input', 'Favoritas'); await p.click('#fal button'); await p.waitForTimeout(150);

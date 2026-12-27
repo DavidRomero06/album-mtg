@@ -20,7 +20,7 @@ let col = [], albumes = [], mazos = [], peticiones = [], aj = { fuente: 'cardmar
 const guardar = (...ks) => { for (const k of ks) { if (k === 'aj') anotarAj(); if (k === 'vivos') anotarVivos(); const l = { aj: 'ajustes', vivos: 'precios' }[k] || k; if (listaDe[l]) { sellar(l); if (l !== k) ks = [...ks, l]; } } return Promise.all(ks.map((k) => escribir(k, { ...Object.fromEntries(LISTAS.map((c) => [c, listaDe[c]()])), aj, vivos }[k]))).catch((e) => avisar('No se ha podido guardar: ' + e.message)); };
 
 /* ---------- Catálogo ---------- */
-let K, PR, IDS, DV, nCartas, impDe, busq, porIdCache = new Map();
+let K, PR, IDS, DV, nCartas, impDe, impSet, busq, porIdCache = new Map();
 async function archivo(n) {
   const el = $(`script[data-archivo="${n}"]`);
   let s;
@@ -60,6 +60,7 @@ async function cargar() {
   K.nP = K.P.c.length; K.P.o.push(K.objetos);
   K.setDe = new Map(K.sets.map((s, i) => [s.c, i]));
   impDe = K.cartas.map(() => []); K.P.c.forEach((x, i) => impDe[x].push(i));
+  impSet = K.sets.map(() => []); K.P.s.forEach((x, i) => impSet[x].push(i)); // en orden de número de carta
 }
 const hex = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 function idDe(k) { let s = ''; for (let i = 0; i < 16; i++) { s += hex[IDS[k * 16 + i]]; if (i === 3 || i === 5 || i === 7 || i === 9) s += '-'; } return s; }
@@ -149,6 +150,7 @@ let obs; function porTandas(cont, lista, pinta, n = 60) {
   obs = new IntersectionObserver((e) => e[0].isIntersecting && mas(), { rootMargin: '900px' }); mas(); if (a < lista.length) obs.observe(fin);
 }
 const extras = (e) => [ACABADO[e.fin], e.idi && e.idi !== 'en' ? IDIOMA[e.idi] || e.idi : '', e.est, e.firma ? 'Firmada' + (e.firmante ? ` por ${e.firmante}` : '') : '', e.alter ? 'Alterada' : '', e.error ? 'Error: ' + e.error : '', e.prueba ? 'Prueba de artista' : '', e.serie ? 'Nº ' + e.serie : '', e.grad].filter(Boolean).join(' · ');
+const celdaE = (e, sub) => celda(e.k, { x: e.n > 1 ? '×' + e.n : 0, sub, precio: dinero(valor(e)) + (e.manual ? ' (tuyo)' : '') }).replace(/data-ver="\d+"/, `data-editar="${e.u}"`);
 const nombreE = (e) => (e.k !== undefined ? impreso(e.k) || P(e.i).nombre : e.nombre);
 
 /* ---------- Colección ---------- */
@@ -178,7 +180,7 @@ function pintarCol() {
     porTandas($('tbody', r), l, (e) => `<tr><td><button class="lk" data-editar="${e.u}">${esc(nombreE(e))}</button></td><td class="oc">${sub(e)}</td><td class="n">${e.n}</td><td class="n">${dinero(valor(e))}</td><td class="n">${dinero(valor(e) * e.n)}</td></tr>`, 150);
   } else {
     r.innerHTML = '<div class="rej"></div>';
-    porTandas($('.rej', r), l, (e) => e.k !== undefined ? celda(e.k, { x: e.n > 1 ? '×' + e.n : 0, sub: sub(e), precio: dinero(valor(e)) + (e.manual ? ' (tuyo)' : '') }).replace(/data-ver="\d+"/, `data-editar="${e.u}"`)
+    porTandas($('.rej', r), l, (e) => e.k !== undefined ? celdaE(e, sub(e))
       : `<button class="c" data-editar="${e.u}"><span class="im"><i>${esc(e.nombre)}</i>${e.foto ? `<img src="${esc(e.foto)}" alt="" style="position:relative">` : ''}${e.n > 1 ? `<span class="x">×${e.n}</span>` : ''}</span><span class="t">${esc(e.nombre)}</span><span class="s">${sub(e)}</span><span class="e">${dinero(valor(e))}</span></button>`);
   }
 }
@@ -216,10 +218,11 @@ function pintarCat() {
 }
 
 /* ---------- Ficha de carta ---------- */
-const campos = (e, k) => `<div class="form"><label>Idioma<select name="k">${ops(ks(impDeK(k)).map((x) => [x, nomIdioma(x)]), k)}</select></label><label>Acabado<select name="fin">${ops(acabados(k).map((j) => [j, ACABADO[j]]), e.fin)}</select></label>${comunes(e)}</div>`;
-const comunes = (e) => `<label>Unidades<input name="n" type="number" min="1" value="${e.n || 1}"></label><label>Estado<select name="est">${ops(Object.entries(ESTADO), e.est || 'NM')}</select></label>
+const campos = (e, k) => `<div class="form"><label>Idioma<select name="k">${ops(ks(impDeK(k)).map((x) => [x, nomIdioma(x)]), k)}</select></label><label>Acabado<select name="fin">${ops(acabados(k).map((j) => [j, ACABADO[j]]), e.fin)}</select></label><label>Número de carta<input readonly tabindex="-1" value="${esc(P(impDeK(k)).num)}"></label>${comunes(e, etqDe(impDeK(k)).includes('serialized'))}</div>`;
+// El número de serie solo se pide en las cartas de tirada numerada (y fuera de catálogo); en las demás se confundía con el número de carta.
+const comunes = (e, numerada = true) => `<label>Unidades<input name="n" type="number" min="1" value="${e.n || 1}"></label><label>Estado<select name="est">${ops(Object.entries(ESTADO), e.est || 'EX')}</select></label>
 <label class="chk"><input type="checkbox" name="firma"${e.firma ? ' checked' : ''}> Firmada</label><label>Firmada por<input name="firmante" value="${esc(e.firmante)}" placeholder="Artista"></label><label class="chk"><input type="checkbox" name="alter"${e.alter ? ' checked' : ''}> Alterada</label><label class="chk"><input type="checkbox" name="prueba"${e.prueba ? ' checked' : ''}> Prueba de artista</label>
-<label>Error de imprenta<input name="error" value="${esc(e.error)}" placeholder="Descentrada, sin tinta…"></label><label>Número de serie<input name="serie" value="${esc(e.serie)}" placeholder="123/500"></label><label>Gradeo<input name="grad" value="${esc(e.grad)}" placeholder="PSA 9"></label>
+<label>Error de imprenta<input name="error" value="${esc(e.error)}" placeholder="Descentrada, sin tinta…"></label>${numerada || e.serie ? `<label>Número de serie (tirada numerada)<input name="serie" value="${esc(e.serie)}" placeholder="123/500"></label>` : ''}<label>Gradeo<input name="grad" value="${esc(e.grad)}" placeholder="PSA 9"></label>
 <label>Tu precio por unidad<input name="manual" type="number" min="0" step="0.01" value="${e.manual ? e.manual / 100 : ''}" placeholder="Usar el de referencia"></label><label>Moneda<select name="moneda">${ops([['EUR', 'Euros'], ['USD', 'Dólares']], e.moneda || 'EUR')}</select></label><label class="ancho">Notas<input name="notas" value="${esc(e.notas)}"></label>`;
 function leerForm(f) {
   const d = Object.fromEntries(new FormData(f)), t = (x) => (d[x] || '').trim();
@@ -287,7 +290,7 @@ function bloqueParecidas(k, u) {
 async function cambiarVersion(b) {
   const e = col.find((x) => x.u === b.dataset.u), i = impDeK(+b.dataset.k), op = ks(i), k = op.find((x) => idioma(x) === e.idi) ?? op[0];
   Object.assign(e, refDe(k)); if (!acabados(k).includes(e.fin)) e.fin = acabados(k)[0];
-  await guardarCol(); repintar(); editar(e.u); avisar(`Versión cambiada a ${P(i).s.n}. Revisa el idioma y el acabado.`);
+  await guardarCol(); await crearAlbumesEd([e.set]); repintar(); editar(e.u); avisar(`Versión cambiada a ${P(i).s.n}. Revisa el idioma y el acabado.`);
 }
 
 let kVer;
@@ -319,25 +322,43 @@ const igual = (a, b) => !especial(a) && !especial(b) && ['id', 'fin', 'est'].eve
 /* ---------- Álbumes ---------- */
 const huecos = (a) => {
   if (a.tipo === 'libre') { resolver(a.ids); return a.ids.map((id) => kDe(id)).filter((k) => k !== undefined).map((k) => ({ k, j: null })); }
-  const l = a.tipo === 'set' ? K.P.s.flatMap((s, i) => (K.sets[s].c === a.set ? [K.P.o[i]] : [])) : buscar({ ...vacioF(), ...a.f, tengo: '' });
+  const l = a.tipo === 'set' ? (impSet[K.setDe.get(a.set)] || []).map((i) => K.P.o[i]) : buscar({ ...vacioF(), ...a.f, tengo: '' });
   return a.acab ? l.flatMap((k) => acabados(k).map((j) => ({ k, j }))) : l.map((k) => ({ k, j: null }));
 };
 const tieneH = (h) => { const i = impDeK(h.k); return h.j === null ? tengoI.get(i) || 0 : col.reduce((n, e) => n + (e.i === i && e.fin === h.j ? e.n : 0), 0); };
+// Álbum de edición: a.hay enseña solo lo que se tiene; sin él, también los huecos. Cada copia distinta va por separado.
+const modificaciones = (e) => (e.fin !== acabDe(e.i)[0]) + !!e.firma + !!e.alter + !!e.prueba + !!e.error + !!e.grad;
+function piezas(a) { // por número de carta y, dentro de cada número, de menos a más modificaciones
+  const mias = new Map(); for (const e of col) if (e.i !== undefined && edDe(e.i).c === a.set) mias.has(e.i) ? mias.get(e.i).push(e) : mias.set(e.i, [e]);
+  return (impSet[K.setDe.get(a.set)] || []).flatMap((i) => {
+    const l = (mias.get(i) || []).map((e) => ({ e, k: e.k, j: e.fin, o: modificaciones(e) })), k = K.P.o[i];
+    if (!a.hay) { if (a.acab) acabados(k).forEach((j, q) => { if (!l.some((x) => x.j === j)) l.push({ k, j, o: +(q > 0) }); }); else if (!l.length) l.push({ k, j: null, o: 0 }); }
+    return l.sort((x, y) => x.o - y.o || x.j - y.j || x.k - y.k || (x.e?.t || 0) - (y.e?.t || 0));
+  });
+}
+const albumEd = (set) => albumes.find((a) => a.tipo === 'set' && a.set === set);
+const sinAlbum = () => [...new Set(col.filter((e) => e.i !== undefined).map((e) => edDe(e.i).c))].filter((c) => !albumEd(c));
+async function crearAlbumesEd(sets) { // el identificador fijo evita álbumes repetidos si dos dispositivos crean el mismo
+  const l = sets.filter((c) => !albumEd(c)); for (const c of l) albumes.push({ u: 'ed-' + c, n: K.sets[K.setDe.get(c)].n, tipo: 'set', set: c, hay: true });
+  if (l.length) await guardar('albumes');
+}
 function vAlbumes(u) {
   if (u) return vAlbum(u);
-  $('#vista').innerHTML = `<h1>Álbumes</h1><form class="filtros" id="fal"><input name="n" placeholder="Nombre del álbum" aria-label="Nombre"><select name="set" aria-label="Contenido">${opSets('', 'Álbum libre: elijo yo las cartas')}</select><button class="p">Crear álbum</button></form><p class="nota">Elige una edición para tener un hueco por cada carta, o crea uno libre. Desde el catálogo también puedes guardar cualquier búsqueda como álbum.</p><div class="lista">${albumes.map((a) => { const h = huecos(a), t = h.filter(tieneH).length; return `<a href="#albumes-${a.u}"><b>${esc(a.n)}</b><small>${t} de ${h.length} cartas</small><div class="bar"><i style="width:${h.length ? (t / h.length) * 100 : 0}%"></i></div></a>`; }).join('')}</div>${albumes.length ? '' : '<p class="vacio">Aún no tienes álbumes.</p>'}`;
+  const sa = sinAlbum().length;
+  $('#vista').innerHTML = `<h1>Álbumes</h1><form class="filtros" id="fal"><input name="n" placeholder="Nombre del álbum" aria-label="Nombre"><select name="set" aria-label="Contenido">${opSets('', 'Álbum libre: elijo yo las cartas')}</select><button class="p">Crear álbum</button></form><p class="nota">Al añadir una carta a tu colección se crea solo el álbum de su edición. También puedes elegir aquí una edición para tener un hueco por cada carta, crear uno libre o guardar como álbum una búsqueda del catálogo.</p>${sa ? `<p><button data-a="albumes-ed">${sa === 1 ? 'Crear el álbum de la edición que falta' : `Crear los álbumes de las ${sa} ediciones que faltan`}</button></p>` : ''}<div class="lista">${albumes.map((a) => { const h = huecos(a), t = h.filter(tieneH).length; return `<a href="#albumes-${a.u}"><b>${esc(a.n)}</b><small>${t} de ${h.length} cartas</small><div class="bar"><i style="width:${h.length ? (t / h.length) * 100 : 0}%"></i></div></a>`; }).join('')}</div>${albumes.length ? '' : '<p class="vacio">Aún no tienes álbumes.</p>'}`;
 }
 let pagA = 0, modoA = 'hoja', ultA;
 function vAlbum(u) {
   const a = albumes.find((x) => x.u === u); if (!a) return (location.hash = 'albumes'); if (ultA !== u) { ultA = u; pagA = 0; }
-  const h = huecos(a), t = h.filter(tieneH).length, np = Math.max(1, Math.ceil(h.length / 9)); pagA = Math.min(pagA, np - 1);
-  const val = h.reduce((s, x) => s + (tieneH(x) ? (x.j === null ? minimo(impDeK(x.k)) : precioDe(impDeK(x.k), x.j)) : 0), 0);
-  $('#vista').innerHTML = `<a href="#albumes">Todos los álbumes</a><h1 style="margin-top:8px">${esc(a.n)}</h1><p class="nota">Tienes ${t} de ${h.length} huecos. ${val ? `Una copia de cada una de las que tienes vale ${dinero(val)} en ${esc(fuente().n)}.` : ''}</p>
-  <div class="filtros"><select id="amodo" aria-label="Vista">${ops([['hoja', 'Hojas de 9'], ['todo', 'Todas seguidas'], ['faltan', 'Solo las que faltan']], modoA)}</select>${a.tipo !== 'libre' ? `<label class="chk"><input type="checkbox" id="aacab"${a.acab ? ' checked' : ''}> Un hueco por cada acabado</label>` : ''}<button data-a="ren-album">Cambiar nombre</button><button data-a="borrar-album">Eliminar álbum</button></div><div id="res"></div>`;
-  const pinta = (x) => { const n = tieneH(x); return celda(x.k, { falta: !n, x: n ? '×' + n : 0, sub: `${esc(P(impDeK(x.k)).num)}${x.j !== null ? ' · ' + ACABADO[x.j] : ''}`, precio: x.j !== null ? dinero(precioDe(impDeK(x.k), x.j)) : undefined }) + (a.tipo === 'libre' ? `` : ''); };
-  if (!h.length) $('#res').innerHTML = '<div class="vacio"><p>Este álbum está vacío. Abre una carta del catálogo y añádela aquí.</p><button class="p" data-ir="catalogo">Ir al catálogo</button></div>';
-  else if (modoA === 'hoja') $('#res').innerHTML = `<div class="pag">${h.slice(pagA * 9, pagA * 9 + 9).map(pinta).join('')}</div><div class="acc" style="justify-content:center"><button data-pag="-1"${pagA ? '' : ' disabled'}>Anterior</button><span class="chk">Hoja ${pagA + 1} de ${np}</span><button data-pag="1"${pagA < np - 1 ? '' : ' disabled'}>Siguiente</button></div>`;
-  else { $('#res').innerHTML = '<div class="rej"></div>'; porTandas($('#res .rej'), modoA === 'faltan' ? h.filter((x) => !tieneH(x)) : h, pinta); }
+  const h = huecos(a), t = h.filter(tieneH).length, ed = a.tipo === 'set', v = ed ? piezas(modoA === 'faltan' ? { ...a, hay: false } : a) : h;
+  const falta = (x) => (ed ? !x.e : !tieneH(x)), np = Math.max(1, Math.ceil(v.length / 9)); pagA = Math.min(pagA, np - 1);
+  const val = ed ? v.reduce((s, x) => s + (x.e ? valor(x.e) * x.e.n : 0), 0) : h.reduce((s, x) => s + (tieneH(x) ? (x.j === null ? minimo(impDeK(x.k)) : precioDe(impDeK(x.k), x.j)) : 0), 0);
+  $('#vista').innerHTML = `<a href="#albumes">Todos los álbumes</a><h1 style="margin-top:8px">${esc(a.n)}</h1><p class="nota">Tienes ${t} de ${h.length} ${ed && !a.acab ? 'cartas' : 'huecos'}. ${val ? `${ed ? 'Todas tus copias valen' : 'Una copia de cada una de las que tienes vale'} ${dinero(val)} en ${esc(fuente().n)}.` : ''}</p>
+  <div class="filtros"><select id="amodo" aria-label="Vista">${ops([['hoja', 'Hojas de 9'], ['todo', 'Todas seguidas'], ['faltan', 'Solo las que faltan']], modoA)}</select>${ed ? `<label class="chk"><input type="checkbox" id="ahay"${a.hay ? '' : ' checked'}> Mostrar huecos de las que faltan</label>` : ''}${a.tipo !== 'libre' && (!a.hay || modoA === 'faltan') ? `<label class="chk"><input type="checkbox" id="aacab"${a.acab ? ' checked' : ''}> Un hueco por cada acabado</label>` : ''}<button data-a="ren-album">Cambiar nombre</button><button data-a="borrar-album">Eliminar álbum</button></div><div id="res"></div>`;
+  const pinta = (x) => { const num = esc(P(impDeK(x.k)).num); if (x.e) return celdaE(x.e, `${num} · ${esc(extras(x.e))}`); const n = ed ? 0 : tieneH(x); return celda(x.k, { falta: !n, x: n ? '×' + n : 0, sub: `${num}${x.j !== null ? ' · ' + ACABADO[x.j] : ''}`, precio: x.j !== null ? dinero(precioDe(impDeK(x.k), x.j)) : undefined }); };
+  if (!v.length) $('#res').innerHTML = `<div class="vacio"><p>${ed ? 'No tienes cartas de esta edición. Las que añadas a tu colección aparecerán aquí.' : 'Este álbum está vacío. Abre una carta del catálogo y añádela aquí.'}</p><button class="p" data-ir="catalogo">Ir al catálogo</button></div>`;
+  else if (modoA === 'hoja') $('#res').innerHTML = `<div class="pag">${v.slice(pagA * 9, pagA * 9 + 9).map(pinta).join('')}</div><div class="acc" style="justify-content:center"><button data-pag="-1"${pagA ? '' : ' disabled'}>Anterior</button><span class="chk">Hoja ${pagA + 1} de ${np}</span><button data-pag="1"${pagA < np - 1 ? '' : ' disabled'}>Siguiente</button></div>`;
+  else { $('#res').innerHTML = '<div class="rej"></div>'; porTandas($('#res .rej'), modoA === 'faltan' ? v.filter(falta) : v, pinta); }
 }
 
 /* ---------- Mazos ---------- */
@@ -566,6 +587,7 @@ const ACC = {
   'mas-otras': (b) => { const o = impDe[K.P.c[impDeK(kVer)]]; b.parentNode.innerHTML = o.map((x) => celda(K.P.o[x], { x: tengoI.get(x) ? '×' + tengoI.get(x) : 0, sub: `${esc(K.sets[K.P.s[x]].n)} ${esc(K.P.n[x])}` })).join(''); },
   'borrar-copia': async (b) => { const q = col.find((e) => e.u === b.dataset.u); if (await preguntar('Quitar de la colección', `${nombreE(q)}, ${extras(q)}`, null, 'Quitar')) { col = col.filter((e) => e !== q); await guardarCol(); repintar(); } },
   separar: async (b) => { const e = col.find((x) => x.u === b.dataset.u); if (e.n < 2) return; e.n--; const x = { ...e, u: nuevoId(), n: 1, aparte: true, t: Date.now() }; col.push(x); await guardarCol(); repintar(); editar(x.u); avisar('Copia separada. Marca aquí en qué se diferencia.'); },
+  'albumes-ed': async () => { await crearAlbumesEd(sinAlbum()); ir(); },
   'ren-album': async () => { const a = albumAct(), n = await preguntar('Cambiar nombre', '', a.n); if (n) { a.n = n; await guardar('albumes'); ir(); } },
   'borrar-album': async () => { const a = albumAct(); if (await preguntar('Eliminar álbum', `Se eliminará «${a.n}». Tus cartas siguen en la colección.`, null, 'Eliminar')) { albumes = albumes.filter((x) => x !== a); await guardar('albumes'); location.hash = 'albumes'; } },
   'ren-mazo': async () => { const m = mazoAct(), n = await preguntar('Cambiar nombre', '', m.n); if (n) { m.n = n; await guardar('mazos'); ir(); } },
@@ -591,17 +613,17 @@ document.addEventListener('change', async (ev) => {
   if (t.id === 'fuente') { aj.fuente = t.value; await guardar('aj'); const y = scrollY; ir(); scrollTo(0, y); }
   else if (t.dataset.f && t.tagName === 'SELECT') { ff[t.dataset.f] = t.value; pintarCat(); }
   else if ({ cset: 1, cfin: 1, cesp: 1, cord: 1, cmodo: 1 }[t.id]) { fc[t.id.slice(1)] = t.value; pintarCol(); }
-  else if (t.id === 'amodo') { modoA = t.value; ir(); } else if (t.id === 'aacab') { albumAct().acab = t.checked; await guardar('albumes'); ir(); }
+  else if (t.id === 'amodo') { modoA = t.value; ir(); } else if (t.id === 'ahay') { albumAct().hay = !t.checked; await guardar('albumes'); ir(); } else if (t.id === 'aacab') { albumAct().acab = t.checked; await guardar('albumes'); ir(); }
   else if (t.id === 'mfor') { mazoAct().f = t.value; await guardar('mazos'); ir(); } else if (t.id === 'msolo' || t.id === 'mban') { mazoAct()[t.id.slice(1)] = t.id === 'mban' ? t.checked : !!t.value; await guardar('mazos'); repintar(); } else if (t.dataset.mz) { const m = mazoAct(), [x] = m.c.splice(+t.dataset.mz, 1), k = kDe(x.id); meter(m, k, x.n, t.value); await guardar('mazos'); repintar(); }
   else if (t.id === 'cambio') { aj.cambio = +t.value > 0 ? +t.value : 1.1; guardar('aj'); } else if (t.id === 'arch' && t.files[0]) { await importar(t.files[0]); t.value = ''; }
   else if (t.name === 'k' && t.form) { const s = t.form.fin, v = s.value; s.innerHTML = ops(acabados(+t.value).map((j) => [j, ACABADO[j]]), v); const im = $('.iz .im', $('#ficha')); if (im) im.innerHTML = foto(+t.value); }
 });
 document.addEventListener('submit', async (ev) => {
   const f = ev.target; ev.preventDefault();
-  if (f.id === 'fa') { const e = { ...leerForm(f), ...refDe(+f.k.value), t: Date.now() }, x = col.find((y) => igual(y, e)); x ? (x.n += e.n) : col.push({ u: nuevoId(), ...e }); await guardarCol(); navigator.storage?.persist?.(); repintar(); ficha(e.k); avisar('Añadida a tu colección.'); }
+  if (f.id === 'fa') { const e = { ...leerForm(f), ...refDe(+f.k.value), t: Date.now() }, x = col.find((y) => igual(y, e)); x ? (x.n += e.n) : col.push({ u: nuevoId(), ...e }); await guardarCol(); await crearAlbumesEd([e.set]); navigator.storage?.persist?.(); repintar(); ficha(e.k); avisar(`Añadida a tu colección y al álbum «${albumEd(e.set).n}».`); }
   else if (f.id === 'fe') { const e = col.find((y) => y.u === f.dataset.u); Object.assign(e, leerForm(f), f.k ? refDe(+f.k.value) : { nombre: f.nombre.value.trim() }); if (f.foto?.files[0]) e.foto = await reducir(f.foto.files[0]); await guardarCol(); $('#ficha').close(); repintar(); avisar('Cambios guardados.'); }
   else if (f.id === 'fm') { col.push({ u: nuevoId(), ...leerForm(f), nombre: f.nombre.value.trim(), foto: await reducir(f.foto.files[0]), t: Date.now() }); await guardarCol(); $('#ficha').close(); repintar(); }
-  else if (f.id === 'fal') { const s = f.set.value, n = f.n.value.trim() || (s ? K.sets[K.setDe.get(s)].n : 'Mi álbum'), a = { u: nuevoId(), n, tipo: s ? 'set' : 'libre', ...(s ? { set: s } : { ids: [] }) }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; }
+  else if (f.id === 'fal') { const s = f.set.value, ya = s && !f.n.value.trim() && albumEd(s); if (ya) { ya.hay = false; await guardar('albumes'); return (location.hash = 'albumes-' + ya.u); } const n = f.n.value.trim() || (s ? K.sets[K.setDe.get(s)].n : 'Mi álbum'), a = { u: nuevoId(), n, tipo: s ? 'set' : 'libre', ...(s ? { set: s } : { ids: [] }) }; albumes.push(a); await guardar('albumes'); location.hash = 'albumes-' + a.u; }
   else if (f.id === 'fma') { const m = { u: nuevoId(), n: f.n.value.trim(), f: f.f.value, solo: !!f.solo.value, ban: f.ban.checked, c: [] }; mazos.push(m); await guardar('mazos'); location.hash = 'mazos-' + m.u; }
   else if (f.id === 'fs') { const c = f.clave.value.trim(); f.reset(); await intentar(() => usarCodigo(c)); }
   else if (f.id === 'fl') { const m = mazoAct(), { mal, fuera } = pegarLista(m, f.t.value), ul = (t, l) => (l.length ? `<h2>${t}</h2><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''); await guardar('mazos'); ir(); if (mal.length + fuera.length) abrir(`<h1>Algunas cartas no han entrado</h1><p>El resto se ha añadido al mazo.</p>${ul('No encontradas', mal)}${ul('No permitidas en este mazo', fuera)}`); else { $('#ficha').close(); avisar('Lista añadida.'); } }
