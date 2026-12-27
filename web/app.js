@@ -411,7 +411,7 @@ const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 async function nuevoCodigo() {
   let c = ''; while (c.length < 8) { const x = alAzar(1)[0]; if (x < 248) c += LETRAS[x % 31]; }
   await escribirNube([{ update: { name: `${DOCS}/codigos/${c}`, fields: { s: { stringValue: sinc.s }, hasta: { timestampValue: new Date(Date.now() + 6e5).toISOString() } } } }]);
-  abrir(`<h1>Añadir otro dispositivo</h1><p>Abre Álbum MTG en el otro dispositivo, entra en Ajustes y escribe este código:</p><p class="codigo" style="font-size:2rem;font-weight:700;letter-spacing:.12em;text-align:center">${c.slice(0, 4)}-${c.slice(4)}</p><p class="nota">Sirve una sola vez y caduca en 10 minutos. No se lo des a nadie.</p><div class="acc"><button class="p" data-a="cerrar">Hecho</button></div>`);
+  abrir(`<h1>Código nuevo</h1><p>Abre Álbum MTG en el otro dispositivo, entra en Ajustes y escribe este código:</p><p class="codigo" style="font-size:2rem;font-weight:700;letter-spacing:.12em;text-align:center">${c.slice(0, 4)}-${c.slice(4)}</p><p class="nota">Sirve una sola vez y caduca en 10 minutos. No se lo des a nadie.</p><div class="acc"><button class="p" data-a="cerrar">Hecho</button></div>`);
 }
 async function usarCodigo(t) {
   if (/^[\w-]{43}$/.test(t)) return conectar(t); // la clave completa, para recuperar la colección si se pierden todos los dispositivos
