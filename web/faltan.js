@@ -9,19 +9,21 @@ const MOTIVO = {
   datos: ['Faltan datos para encontrarla', 'Completa la petición y se volverá a buscar.'],
   no: ['No se ha encontrado', 'No aparece en ninguna fuente fiable. Se seguirá buscando.'],
 };
-const buscarImp = (set, num) => { const s = K.setDe.get(set); if (s === undefined || !num) return; for (let i = 0; i < K.nP; i++) if (K.P.s[i] === s && K.P.n[i].toLowerCase() === num.toLowerCase()) return i; };
+const sinCeros = (n) => n.toLowerCase().replace(/^0+(?=\d)/, ''); // en la carta pone 0007 y en el catálogo es 7
+const buscarImp = (set, num) => { const s = K.setDe.get(set); if (s === undefined || !num) return; for (let i = 0; i < K.nP; i++) if (K.P.s[i] === s && sinCeros(K.P.n[i]) === sinCeros(num)) return i; };
+const enIdioma = (i, idi) => (i === undefined ? undefined : idi ? ks(i).find((k) => idioma(k) === idi) : K.P.o[i]); // si se pidió en un idioma, otro no vale
 const mismoNombre = (i, n) => { prepararBusqueda(); return busq[K.P.c[i]].split('\n').some((x) => x === n || x.split(' // ').includes(n)); };
 
 // Resultado de una petición: la respuesta publicada, o la propia carta si el catálogo diario ya la trae con esa edición y número.
 function resultado(p) {
   const r = respuestas.filter((x) => x.p === p.u && !(x.t < (p.cambio || 0))).sort((a, b) => b.t - a.t)[0];
   if (r && MOTIVO[r.r]) {
-    const k = r.id ? kDe(r.id) : undefined, i = r.set ? buscarImp(r.set, r.num) : undefined, c = k ?? (i === undefined ? undefined : K.P.o[i]);
+    const k = r.id ? kDe(r.id) : undefined, c = k ?? (r.set ? enIdioma(buscarImp(r.set, r.num), p.idi) : undefined);
     if (c !== undefined || (r.r !== 'anadida' && r.r !== 'existe')) return { r: r.r, k: c, t: r.t, nota: r.nota };
     return null; // el catálogo con esa carta aún no ha llegado a este dispositivo
   }
-  const i = buscarImp(p.set, p.num);
-  return i !== undefined && mismoNombre(i, norm(p.nombre)) ? { r: 'anadida', k: K.P.o[i], t: +new Date(K.creado) } : null;
+  const i = buscarImp(p.set, p.num), k = enIdioma(i, p.idi);
+  return k !== undefined && mismoNombre(i, norm(p.nombre)) ? { r: 'anadida', k, t: +new Date(K.creado) } : null;
 }
 const avisosDe = () => peticiones.map((p) => ({ p, x: resultado(p) })).filter((a) => a.x).sort((a, b) => b.x.t - a.x.t);
 const sinLeer = (a) => a.p.visto !== a.x.r + (a.x.k === undefined ? '' : idDe(a.x.k)) + (a.x.nota || '');

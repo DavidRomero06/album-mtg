@@ -1,1 +1,58 @@
-[]
+[
+ {
+  "id": "1e7603b4-ce8b-4db7-8495-03bc83f0cb3d",
+  "oracle_id": "de6c0dfb-e627-4060-86cf-3c76eb5c065e",
+  "name": "Robot",
+  "printed_name": "Robot",
+  "lang": "es",
+  "set": "tspm",
+  "set_name": "Marvel's Spider-Man Tokens",
+  "collector_number": "6",
+  "released_at": "2025-09-26",
+  "type_line": "Token Artifact Creature — Robot",
+  "printed_type_line": "Criatura artefacto ficha — Robot",
+  "printed_text": "Vuela.",
+  "mana_cost": "",
+  "cmc": 0,
+  "color_identity": [],
+  "rarity": "common",
+  "artist": "Kevin Glint",
+  "finishes": [
+   "nonfoil"
+  ],
+  "border_color": "black",
+  "frame": "2015",
+  "promo_types": [
+   "universesbeyond"
+  ],
+  "fuente": "https://magic.wizards.com/es/news/card-preview/the-tokens-of-spider-man"
+ },
+ {
+  "id": "010af331-9f74-4222-a833-a631c792378d",
+  "oracle_id": "3c549374-6c37-42e0-8d88-a8555d46732d",
+  "name": "Treasure",
+  "printed_name": "Tesoro",
+  "lang": "es",
+  "set": "tspm",
+  "set_name": "Marvel's Spider-Man Tokens",
+  "collector_number": "7",
+  "released_at": "2025-09-26",
+  "type_line": "Token Artifact — Treasure",
+  "printed_type_line": "Artefacto ficha — Tesoro",
+  "printed_text": "{T}, sacrificar esta ficha: Agrega un maná de cualquier color.",
+  "mana_cost": "",
+  "cmc": 0,
+  "color_identity": [],
+  "rarity": "common",
+  "artist": "Pablo Mendoza",
+  "finishes": [
+   "nonfoil"
+  ],
+  "border_color": "black",
+  "frame": "2015",
+  "promo_types": [
+   "universesbeyond"
+  ],
+  "fuente": "https://magic.wizards.com/es/news/card-preview/the-tokens-of-spider-man"
+ }
+]
